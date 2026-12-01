@@ -800,6 +800,26 @@
     window.__FINANCE_APP__ = {
       getState: () => ({ currentUser, userProfile, globalData, hiddenAccounts, portfolioByMonth, categories, projects, presetCombos, sharedBooks, activeBookId, personalTx, sharedTx, forexRates }),
       reloadAll: async () => { await loadAllCloudData(); },
+      jumpToCurrentMonth: () => {
+        const now = new Date();
+        const key = now.getFullYear() * 100 + (now.getMonth() + 1);
+        let idx = -1;
+        Array.from(selectMonth.options).forEach((o, i) => {
+          const p = String(o.text).split("/");
+          let y = parseInt(p[0], 10); const m = parseInt(p[1], 10);
+          if (isNaN(y) || isNaN(m)) return;
+          if (y < 1911) y += 1911;
+          if (y * 100 + m === key) idx = i;
+        });
+        if (idx < 0) return false;
+        if (selectMonth.value !== String(idx)) {
+          selectMonth.value = String(idx);
+          updateMonthDisplay();
+          window.dispatchEvent(new CustomEvent("finance:monthChanged"));
+          renderAll();
+        }
+        return true;
+      },
       refreshView: () => { renderAll(); },
       savePresetsCloud: async (newList) => {
         presetCombos = newList;
@@ -1448,6 +1468,6 @@
   </script>
 
   <script type="module" src="./stage3-addons.js?v=5"></script>
-  <script type="module" src="./quick-entry.js?v=6"></script>
+  <script type="module" src="./quick-entry.js?v=7"></script>
 </body>
 </html>

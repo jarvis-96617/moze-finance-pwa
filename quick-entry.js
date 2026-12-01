@@ -183,6 +183,14 @@ function injectEnhancedStyles() {
       box-shadow: 0 12px 26px -6px var(--cc, rgba(14, 116, 144, .6));
     }
     .qe-fan-node.is-parent { box-shadow: 0 0 0 2px var(--cc, #0d8a80), 0 10px 24px -8px rgba(15, 23, 42, .35); }
+    #qe-fan-svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+    #qe-fan-svg path {
+      fill: none; stroke: var(--cc, #0d8a80); stroke-width: 3.5; stroke-linecap: round;
+      stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0;
+      filter: drop-shadow(0 0 5px var(--cc, #0d8a80));
+      transition: stroke-dashoffset .22s ease, opacity .12s ease;
+    }
+    #qe-fan-svg path.on { stroke-dashoffset: 0; opacity: .95; }
     #qe-fan-hint {
       position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 410px);
       transform: translateX(-50%); z-index: 43; pointer-events: none;
@@ -774,30 +782,75 @@ function renderStatisticsCharts(state, monthAll, mIdx) {
     return { label: mLabel, val: sum };
   });
 
-  const latestNw = nwSeries[nwSeries.length - 1]?.val || 0;
-  document.getElementById("stats-nw-latest").textContent = `NT$ ${Math.round(latestNw).toLocaleString()}`;
+  const nwFmt = (v) => {
+    const a = Math.abs(v), sg = v < 0 ? "-" : "";
+    if (a >= 1e8) return sg + (a / 1e8).toFixed(2).replace(/\.?0+$/, "") + "億";
+    if (a >= 1e4) return sg + (a / 1e4).toFixed(1).replace(/\.0$/, "") + "萬";
+    return sg + Math.round(a).toLocaleString();
+  };
 
-  if (nwSeries.length < 2) {
+  const validNw = nwSeries.filter(d => d.val !== 0);
+  const lastValid = validNw[validNw.length - 1];
+  const latestNw = lastValid ? lastValid.val : 0;
+  const latestEmpty = !!lastValid && nwSeries[nwSeries.length - 1].val === 0;
+  document.getElementById("stats-nw-latest").textContent =
+    `NT$ ${Math.round(latestNw).toLocaleString()}` + (latestEmpty ? `（${lastValid.label}）` : "");
+
+  if (validNw.length < 2) {
     lineBox.innerHTML = `<div class="text-xs text-slate-400 py-3 text-center">累積 2 個月以上資產快照後顯示走勢線</div>`;
-  } else {
-    const vals = nwSeries.map(d => d.val);
-    const minV = Math.min(...vals), maxV = Math.max(...vals);
-    const span = Math.max(1, maxV - minV);
-    const w = 300, h = 80, pad = 12;
-    const pts = nwSeries.map((d, i) => {
-      const x = pad + (i * (w - pad * 2)) / (nwSeries.length - 1);
-      const y = h - pad - ((d.val - minV) / span) * (h - pad * 2);
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    }).join(" ");
-    lineBox.innerHTML = `
-      <svg viewBox="0 0 ${w} ${h}" class="w-full h-24 overflow-visible">
-        <polyline fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${pts}" />
-      </svg>
-      <div class="flex justify-between text-xs text-slate-400 font-semibold">
-        <span>${esc(nwSeries[0].label)}</span>
-        <span>${esc(nwSeries[nwSeries.length - 1].label)}</span>
-      </div>`;
+    return;
   }
+
+  const vals = validNw.map(d => d.val);
+  const minV = Math.min(...vals), maxV = Math.max(...vals);
+  const span = Math.max(1, maxV - minV);
+  const w = 320, h = 150, padX = 28, topY = 36, botY = 112;
+  const n = nwSeries.length;
+  const pts = nwSeries.map((d, i) => ({
+    label: d.label, val: d.val, empty: d.val === 0,
+    x: padX + (i * (w - padX * 2)) / Math.max(1, n - 1),
+    y: botY - ((d.val - minV) / span) * (botY - topY)
+  }));
+  const real = pts.filter(p => !p.empty);
+  const first = real[0], last = real[real.length - 1];
+  const linePts = real.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  const areaPath = `M${first.x.toFixed(1)},${botY + 6} ` + real.map(p => `L${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ") + ` L${last.x.toFixed(1)},${botY + 6} Z`;
+
+  const marks = pts.map(p => {
+    if (p.empty) {
+      return `<text x="${p.x.toFixed(1)}" y="${botY - 8}" text-anchor="middle" style="font-size:10px;font-weight:700;fill:var(--ink-4)">未填</text>`;
+    }
+    const isLast = p === last;
+    return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isLast ? 5 : 3.5}" style="fill:${isLast ? "var(--accent)" : "var(--bg)"};stroke:var(--accent);stroke-width:2.2" />
+      <text x="${p.x.toFixed(1)}" y="${(p.y - 11).toFixed(1)}" text-anchor="middle" style="font-size:${isLast ? 12 : 10.5}px;font-weight:${isLast ? 800 : 700};fill:${isLast ? "var(--accent)" : "var(--ink-2)"}">${esc(nwFmt(p.val))}</text>`;
+  }).join("");
+  const monthLabels = pts.map(p =>
+    `<text x="${p.x.toFixed(1)}" y="${h - 4}" text-anchor="middle" style="font-size:10px;font-weight:600;fill:var(--ink-3)">${esc(p.label)}</text>`
+  ).join("");
+
+  const prev = real[real.length - 2];
+  const delta = last.val - prev.val;
+  const pct = prev.val !== 0 ? (delta / Math.abs(prev.val)) * 100 : 0;
+  const up = delta >= 0;
+  const deltaHtml = `<div class="flex items-center justify-between text-xs font-semibold pt-1">
+      <span class="text-slate-400">較上月（${esc(prev.label)}）</span>
+      <span style="color:${up ? "var(--green)" : "var(--red)"}">${up ? "▲ +" : "▼ -"}NT$ ${Math.abs(Math.round(delta)).toLocaleString()}（${up ? "+" : "-"}${Math.abs(pct).toFixed(1)}%）</span>
+    </div>`;
+
+  lineBox.innerHTML = `
+    <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;overflow:visible">
+      <defs>
+        <linearGradient id="qe-nw-grad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" style="stop-color:var(--accent);stop-opacity:.28" />
+          <stop offset="100%" style="stop-color:var(--accent);stop-opacity:0" />
+        </linearGradient>
+      </defs>
+      <path d="${areaPath}" fill="url(#qe-nw-grad)" />
+      <polyline fill="none" style="stroke:var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${linePts}" />
+      ${marks}
+      ${monthLabels}
+    </svg>
+    ${deltaHtml}`;
 }
 
 function getAccountList() {
@@ -831,12 +884,14 @@ let fanDrag = null;     // { sx, sy, moved, long }
 let fanExpanded = null; // 已展開子類別的主類別節點
 let fanHotMain = null;  // 手指目前所在的主類別節點
 let fanHotSub = null;   // 手指目前所在的子類別節點
+let fanOriginX = 0;     // 扇形圓心（＋ 按鈕中心）的 x 座標
 const FAN_RING_R = [196, 258, 320];
 const FAN_NODE_W = 84, FAN_NODE_H = 40;
 
 // 在多圈弧線上自動挑「不重疊、不出界」的位置，優先靠近父類別方向
-function fanSubLayout(count, parentDeg, vw) {
-  const maxHalf = vw / 2 - 46;
+function fanSubLayout(count, parentDeg, vw, originX) {
+  const ox = originX || vw / 2;
+  const minFx = -(ox - 46), maxFx = vw - ox - 46;
   const mains = [];
   for (let i = 0; i < 6; i++) {
     const rad = ((-150 + (120 * i) / 5) * Math.PI) / 180;
@@ -847,7 +902,7 @@ function fanSubLayout(count, parentDeg, vw) {
     for (let deg = -165; deg <= -15; deg += 3) {
       const rad = (deg * Math.PI) / 180;
       const fx = Math.cos(rad) * r, fy = Math.sin(rad) * r;
-      if (Math.abs(fx) > maxHalf) continue;
+      if (fx < minFx || fx > maxFx) continue;
       cands.push({ ri, deg, fx, fy, score: Math.abs(deg - parentDeg) + ri * 45 });
     }
   });
@@ -869,7 +924,42 @@ function fanTick() {
   try { if (navigator.vibrate) navigator.vibrate(6); } catch (e) {}
 }
 
+function fanNodePt(n) {
+  return { x: parseFloat(n.style.getPropertyValue("--fx")) || 0, y: parseFloat(n.style.getPropertyValue("--fy")) || 0 };
+}
+
+function fanCurve(a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, k = 0.1;
+  const cx = (a.x + b.x) / 2 - dy * k, cy = (a.y + b.y) / 2 + dx * k;
+  return `M${a.x.toFixed(1)},${a.y.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`;
+}
+
+function fanSetLine(id, a, b, color) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!a || !b) { el.classList.remove("on"); el._key = ""; return; }
+  const key = `${a.x.toFixed(0)},${a.y.toFixed(0)}|${b.x.toFixed(0)},${b.y.toFixed(0)}`;
+  el.setAttribute("d", fanCurve(a, b));
+  el.style.setProperty("--cc", color || "#0d8a80");
+  if (el._key !== key) {
+    el.classList.remove("on");
+    void el.getBoundingClientRect(); // 重新播放「畫線」動畫
+    el._key = key;
+  }
+  el.classList.add("on");
+}
+
+// 分支線：＋ 按鈕 → 目前的主類別 →（目前的子類別）
+function updateFanLines() {
+  const stemNode = fanHotMain || fanExpanded;
+  const color = stemNode && stemNode._item && !stemNode._item.isMore ? (CAT_COLORS[stemNode._item.mainCat] || null) : null;
+  fanSetLine("qe-line-stem", stemNode ? { x: 0, y: 0 } : null, stemNode ? fanNodePt(stemNode) : null, color);
+  const showBranch = fanHotSub && fanExpanded;
+  fanSetLine("qe-line-sub", showBranch ? fanNodePt(fanExpanded) : null, showBranch ? fanNodePt(fanHotSub) : null, color);
+}
+
 function updateFanHint() {
+  updateFanLines();
   const hint = document.getElementById("qe-fan-hint");
   if (!hint) return;
   let t = "";
@@ -917,7 +1007,7 @@ function expandFanSubs(node) {
   if (!layer || !it || it.isMore || !it.subs || !it.subs.length) { updateFanHint(); return; }
   fanExpanded = node;
   node.classList.add("is-parent");
-  fanSubLayout(it.subs.length, node._deg, window.innerWidth).forEach(p => {
+  fanSubLayout(it.subs.length, node._deg, window.innerWidth, fanOriginX).forEach(p => {
     const sub = it.subs[p.i];
     const n = document.createElement("button");
     n.type = "button";
@@ -996,8 +1086,19 @@ function openFanMenu() {
   const items = getTopFanItems();
   const radius = 108;
   const startDeg = -150, endDeg = -30;
-  fanLayer.innerHTML = "";
+  fanLayer.innerHTML = '<svg id="qe-fan-svg" aria-hidden="true"><path id="qe-line-stem" pathLength="1"></path><path id="qe-line-sub" pathLength="1"></path></svg>';
   fanExpanded = null; fanHotMain = null; fanHotSub = null;
+
+  // 讓扇形圓心剛好落在 ＋ 按鈕中心，連線才會從按鈕長出來
+  const br = btn ? btn.getBoundingClientRect() : null;
+  if (br && br.width) {
+    fanOriginX = br.left + br.width / 2;
+    fanLayer.style.left = `${fanOriginX}px`;
+    fanLayer.style.bottom = `${document.documentElement.clientHeight - (br.top + br.height / 2)}px`;
+  } else {
+    fanOriginX = window.innerWidth / 2;
+    fanLayer.style.left = ""; fanLayer.style.bottom = "";
+  }
 
   items.forEach((it, i) => {
     const deg = startDeg + ((endDeg - startDeg) * i) / (items.length - 1);
@@ -1036,6 +1137,7 @@ function closeFanMenu() {
   document.getElementById("qe-fan-backdrop")?.classList.remove("open");
   document.getElementById("qe-fan-layer")?.classList.remove("open");
   document.getElementById("qe-fan-hint")?.classList.remove("show");
+  document.querySelectorAll("#qe-fan-svg path").forEach(p => { p.classList.remove("on"); p._key = ""; });
 }
 
 function buildQuickEntryUI() {
@@ -1055,11 +1157,7 @@ function buildQuickEntryUI() {
     ledgerViewMode = "month";
     patchLedgerAndBalances();
   });
-  document.getElementById("btn-jump-today")?.addEventListener("click", () => {
-    selectedIsoDay = formatIsoDate(new Date());
-    ledgerViewMode = "day";
-    patchLedgerAndBalances();
-  });
+  document.getElementById("btn-jump-today")?.addEventListener("click", () => goToToday());
 
   document.getElementById("inp-tx-search")?.addEventListener("input", (e) => {
     searchQuery = e.target.value || "";
@@ -1537,13 +1635,33 @@ async function commitQuickTx(keepOpen) {
 loadLocalMeta();
 injectEnhancedStyles();
 
+// 回到「今天」：切到當月 + 單日檢視 + 選中今天
+function goToToday() {
+  selectedIsoDay = formatIsoDate(new Date());
+  ledgerViewMode = "day";
+  try { window.__FINANCE_APP__?.jumpToCurrentMonth?.(); } catch (e) {}
+  patchLedgerAndBalances();
+}
+
+let lastHiddenAt = 0;
+let lastTodayStamp = formatIsoDate(new Date());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { lastHiddenAt = Date.now(); return; }
+  const today = formatIsoDate(new Date());
+  const awayMs = lastHiddenAt ? Date.now() - lastHiddenAt : 0;
+  const sheetOpen = !document.getElementById("qe-modal")?.classList.contains("hidden") && !!document.getElementById("qe-modal");
+  // 跨日，或離開超過 10 分鐘再回來 → 自動回到今天
+  if (qeBooted && !sheetOpen && (today !== lastTodayStamp || awayMs > 10 * 60 * 1000)) goToToday();
+  lastTodayStamp = today;
+});
+
 function bootQuickEntry() {
   if (qeBooted) return;
   const st = window.__FINANCE_APP__?.getState?.();
   if (!st || !st.currentUser) return;
   qeBooted = true;
   buildQuickEntryUI();
-  patchLedgerAndBalances();
+  goToToday();
 }
 
 window.addEventListener("finance:ready", bootQuickEntry);
