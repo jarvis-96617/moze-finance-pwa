@@ -934,92 +934,90 @@
       });
     }
 
-    async function loadAllCloudData() {
-      if (!currentUser) return;
-      const uid = currentUser.uid;
+async function loadAllCloudData() {
+  if (!currentUser) return;
+  const uid = currentUser.uid;
 
-      const profSnap = await getDoc(doc(db, "users", uid, "profile", "info"));
-      if (profSnap.exists()) {
-        userProfile = { gasUrl: "", shortcutToken: "", ...profSnap.data() };
-      }
+  if (!globalData || !Array.isArray(globalData.assets?.months) || !globalData.assets.months.length) {
+    globalData = { assets: { months: ["115/11"], accounts: [] }, salary: {} };
+  }
+  populateMonthsDropdown();
+  populateBookDropdown();
+  renderAll();
 
-      if (!userProfile.shortcutToken) {
-        userProfile.shortcutToken = generateSecureToken();
-        await setDoc(doc(db, "users", uid, "profile", "info"), {
-          email: currentUser.email,
-          gasUrl: userProfile.gasUrl || "",
-          shortcutToken: userProfile.shortcutToken,
-          updatedAt: new Date().toISOString()
-        }, { merge: true });
-      }
-
-      let prefSnap = await getDoc(doc(db, "users", uid, "settings", "preferences"));
-      if (!prefSnap.exists()) {
-        try {
-          const legacyPref = await getDoc(doc(db, "userSettings", "preferences"));
-          if (legacyPref.exists()) prefSnap = legacyPref;
-        } catch (e) {}
-      }
-      if (prefSnap.exists()) {
-        const d = prefSnap.data();
-        if (d.hiddenAccounts) hiddenAccounts = d.hiddenAccounts;
-        if (d.portfolioByMonth) portfolioByMonth = d.portfolioByMonth;
-        if (d.categories && Object.keys(d.categories).length) categories = d.categories;
-        if (Array.isArray(d.projects)) projects = d.projects;
-        if (Array.isArray(d.presetCombos)) presetCombos = d.presetCombos;
-      }
-
-      let ovSnap = await getDoc(doc(db, "users", uid, "overview", "latest"));
-      if (!ovSnap.exists()) {
-        try {
-          const legacyOv = await getDoc(doc(db, "userData", "latestOverview"));
-          if (legacyOv.exists()) ovSnap = legacyOv;
-        } catch (e) {}
-      }
-      if (ovSnap.exists()) {
-        globalData = ovSnap.data();
-      } else if (!globalData) {
-        globalData = { assets: { months: ["115/11"], accounts: [] }, salary: {} };
-      }
-
-      if (userProfile.gasUrl && userProfile.gasUrl.startsWith("https://script.google.com")) {
-        try {
-          const idTok = await currentUser.getIdToken();
-          const res = await fetch(`${userProfile.gasUrl}?action=getAllData&idToken=${encodeURIComponent(idTok)}`);
-          const json = await res.json();
-          if (json.status === "success" && json.data) {
-            globalData = json.data;
-            await setDoc(doc(db, "users", uid, "overview", "latest"), globalData, { merge: true });
-          }
-        } catch (e) {}
-      }
-
-      subscribePersonalTransactions(uid);
-
-      const booksMap = new Map();
-      const q1 = await getDocs(query(collection(db, "sharedBooks"), where("members", "array-contains", uid)));
-      q1.forEach(d => booksMap.set(d.id, { id: d.id, ...d.data() }));
-      const q2 = await getDocs(query(collection(db, "sharedBooks"), where("invitedEmails", "array-contains", currentUser.email)));
-      for (const d of q2.docs) {
-        const data = d.data();
-        const members = Array.isArray(data.members) ? data.members : [];
-        if (!members.includes(uid)) {
-          members.push(uid);
-          await setDoc(doc(db, "sharedBooks", d.id), { members }, { merge: true });
-        }
-        booksMap.set(d.id, { id: d.id, ...data, members });
-      }
-      sharedBooks = Array.from(booksMap.values());
-
-      if (activeBookId !== "personal") {
-        subscribeSharedTransactions(activeBookId);
-      }
-
-      populateMonthsDropdown();
-      populateBookDropdown();
-      renderAll();
+  try {
+    const profSnap = await getDoc(doc(db, "users", uid, "profile", "info"));
+    if (profSnap.exists()) {
+      userProfile = { gasUrl: "", shortcutToken: "", ...profSnap.data() };
     }
+    if (!userProfile.shortcutToken) {
+      userProfile.shortcutToken = generateSecureToken();
+      await setDoc(doc(db, "users", uid, "profile", "info"), {
+        email: currentUser.email,
+        gasUrl: userProfile.gasUrl || "",
+        shortcutToken: userProfile.shortcutToken,
+        updatedAt: new Date().toISOString()
+      }, { merge: true });
+    }
+  } catch (e) {
+    console.warn("profile load skipped:", e);
+  }
 
+  try {
+    const prefSnap = await getDoc(doc(db, "users", uid, "settings", "preferences"));
+    if (prefSnap.exists()) {
+      const d = prefSnap.data();
+      if (d.hiddenAccounts) hiddenAccounts = d.hiddenAccounts;
+      if (d.portfolioByMonth) portfolioByMonth = d.portfolioByMonth;
+      if (d.categories && Object.keys(d.categories).length) categories = d.categories;
+      if (Array.isArray(d.projects)) projects = d.projects;
+      if (Array.isArray(d.presetCombos)) presetCombos = d.presetCombos;
+    }
+  } catch (e) {
+    console.warn("preferences load skipped:", e);
+  }
+
+  try {
+    const ovSnap = await getDoc(doc(db, "users", uid, "overview", "latest"));
+    if (ovSnap.exists()) {
+      const ov = ovSnap.data();
+      if (ov && Array.isArray(ov.assets?.months) && ov.assets.months.length) {
+        globalData = ov;
+      }
+    }
+  } catch (e) {
+    console.warn("overview load skipped:", e);
+  }
+
+  subscribePersonalTransactions(uid);
+
+  try {
+    const booksMap = new Map();
+    const q1 = await getDocs(query(collection(db, "sharedBooks"), where("members", "array-contains", uid)));
+    q1.forEach(d => booksMap.set(d.id, { id: d.id, ...d.data() }));
+    const q2 = await getDocs(query(collection(db, "sharedBooks"), where("invitedEmails", "array-contains", currentUser.email)));
+    for (const d of q2.docs) {
+      const data = d.data();
+      const members = Array.isArray(data.members) ? data.members : [];
+      if (!members.includes(uid)) {
+        members.push(uid);
+        await setDoc(doc(db, "sharedBooks", d.id), { members }, { merge: true });
+      }
+      booksMap.set(d.id, { id: d.id, ...data, members });
+    }
+    sharedBooks = Array.from(booksMap.values());
+    populateBookDropdown();
+  } catch (e) {
+    console.warn("sharedBooks load skipped:", e);
+  }
+
+  if (activeBookId !== "personal") {
+    subscribeSharedTransactions(activeBookId);
+  }
+
+  populateMonthsDropdown();
+  renderAll();
+}
     async function savePreferences() {
       if (!currentUser) return;
       const payload = { hiddenAccounts, portfolioByMonth, categories, projects, presetCombos };
