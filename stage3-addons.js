@@ -122,10 +122,10 @@ function injectStage3Modals() {
 
       <div class="p-3 rounded-2xl bg-slate-800/50 border space-y-2.5">
         <div class="font-bold text-cyan-400">二、無痛匯入 MOZE 4.0 歷史 CSV</div>
-        <p class="text-slate-400">支援 UTF-8 / Big5 編碼與 16 欄位解析，並可依紀錄計算各帳戶餘額。</p>
+        <p class="text-slate-400">支援 UTF-8 / Big5 編碼與 16 欄位解析，自動略過重複紀錄並可依紀錄計算各帳戶餘額。</p>
         <input type="file" id="inp-moze-csv" accept=".csv,text/csv" class="w-full p-2">
         <div class="flex flex-col gap-1.5">
-          <label class="flex items-center gap-2"><input type="checkbox" id="chk-csv-import-tx" checked> <span>寫入交易明細至 Firestore（最多近期 1,500 筆）</span></label>
+          <label class="flex items-center gap-2"><input type="checkbox" id="chk-csv-import-tx" checked> <span>寫入全部交易明細至 Firestore（自動略過重複）</span></label>
           <label class="flex items-center gap-2"><input type="checkbox" id="chk-csv-auto-cat" checked> <span>自動建立 CSV 中尚未存在的主類別與子類別</span></label>
           <label class="flex items-center gap-2"><input type="checkbox" id="chk-csv-recalc-bal" checked> <span>依全部紀錄加總（含初始金額）更新當月帳戶餘額</span></label>
         </div>
@@ -147,6 +147,17 @@ function injectStage3Modals() {
   `;
   document.body.appendChild(wrap);
   bindCsvEvents();
+}
+
+function buildTxFingerprint(item) {
+  return [
+    String(item.date || "").replace(/\//g, "-").trim(),
+    String(item.time || "").trim(),
+    String(item.account || "").trim(),
+    String(item.type || "").trim(),
+    String(Math.abs(Number(item.amount || 0))),
+    String(item.name || "").trim()
+  ].join("|");
 }
 
 async function loadNotifyRules(uid) {
@@ -416,7 +427,7 @@ function bindCsvEvents() {
     box.innerHTML = `<div class="font-bold">解析完成：共 ${parsedCsvRecords.length} 筆，涵蓋 ${Object.keys(accBalances).length} 個帳戶</div><div class="max-h-28 overflow-y-auto text-xs text-slate-400 space-y-0.5">${Object.entries(accBalances).map(([k, v]) => `<div>• ${escHtml(k)}：累計 <b>${Math.round(v).toLocaleString()}</b></div>`).join("")}</div>`;
     const btn = document.getElementById("btn-run-csv-import");
     btn.disabled = parsedCsvRecords.length === 0;
-    btn.textContent = `開始匯入 (${parsedCsvRecords.length} 筆)`;
+    btn.textContent = `開始匯入全部 (${parsedCsvRecords.length} 筆)`;
     btn.dataset.balances = JSON.stringify(accBalances);
   });
 
@@ -440,14 +451,30 @@ function bindCsvEvents() {
       await setDoc(doc(db, "users", uid, "settings", "preferences"), { categories: cats }, { merge: true });
     }
 
+    let addedCount = 0, skippedCount = 0;
     if (document.getElementById("chk-csv-import-tx").checked) {
-      const txToWrite = parsedCsvRecords.filter(r => r.type !== "初始金額").slice(-1500);
+      const existingKeys = new Set((state.personalTx || []).map(buildTxFingerprint));
+      const txToWrite = [];
+      parsedCsvRecords.forEach(r => {
+        if (r.type === "初始金額") return;
+        const fp = buildTxFingerprint(r);
+        if (existingKeys.has(fp)) {
+          skippedCount += 1;
+        } else {
+          existingKeys.add(fp);
+          txToWrite.push({ ...r, importKey: fp, updatedAt: new Date().toISOString() });
+        }
+      });
+
       for (let i = 0; i < txToWrite.length; i += 400) {
+        const chunk = txToWrite.slice(i, i + 400);
+        btn.textContent = `匯入中 (${Math.min(i + chunk.length, txToWrite.length)} / ${txToWrite.length})...`;
         const batch = writeBatch(db);
-        txToWrite.slice(i, i + 400).forEach(item => {
-          batch.set(doc(collection(db, "users", uid, "transactions")), { ...item, updatedAt: new Date().toISOString() });
+        chunk.forEach(item => {
+          batch.set(doc(collection(db, "users", uid, "transactions")), item);
         });
         await batch.commit();
+        addedCount += chunk.length;
       }
     }
 
@@ -461,7 +488,9 @@ function bindCsvEvents() {
 
     window.__FINANCE_APP__.refreshView();
     document.getElementById("csv-modal").classList.add("hidden");
-    window.showToast("MOZE CSV 匯入完成！");
+    btn.disabled = false;
+    btn.textContent = `開始匯入全部 (${parsedCsvRecords.length} 筆)`;
+    window.showToast(`匯入完成：新增 ${addedCount} 筆，略過重複 ${skippedCount} 筆`);
   });
 }
 
