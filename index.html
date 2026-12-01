@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="財務管家">
-  <meta name="theme-color" id="meta-theme-color" content="#f3f1ec">
+  <meta name="theme-color" id="meta-theme-color" content="#f4f5f8">
   <meta name="color-scheme" content="light dark">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon-192x192.png">
@@ -21,7 +21,7 @@
         var m = mode(), dark = (m === 'dark') || (m === 'auto' && mq.matches);
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
         var meta = document.getElementById('meta-theme-color');
-        if (meta) meta.setAttribute('content', dark ? '#111622' : '#f3f1ec');
+        if (meta) meta.setAttribute('content', dark ? '#090d16' : '#f4f5f8');
       }
       window.__applyTheme = apply; apply();
       if (mq.addEventListener) mq.addEventListener('change', apply); else if (mq.addListener) mq.addListener(apply);
@@ -70,7 +70,7 @@
   <style>
     :root {
       color-scheme: light;
-      --bg:#f3f1ec; --ink:#222622; --ink-2:#3f453f; --ink-3:#565c56; --ink-4:#686e68;
+      --bg:#f4f5f8; --ink:#222622; --ink-2:#3f453f; --ink-3:#565c56; --ink-4:#686e68;
       --accent:#25635e; --red:#c82318; --green:#177a40; --amber:#a14907; --indigo:#4338ca;
       --purple:#6d28d9; --pink:#a2144d; --blue:#1d4ed8;
       --line:rgba(60,64,58,.13); --glass:rgba(255,255,255,.90); --glass-flat:rgba(255,255,255,.94); --glass-strong:rgba(250,249,246,.98);
@@ -256,6 +256,7 @@
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
   </style>
+  <link rel="stylesheet" href="modern-theme.css?v=1">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 

@@ -1,0 +1,181 @@
+/* ============================================================
+   modern-theme.css — 現代感外觀覆蓋層（不動任何 JS 邏輯）
+   載入順序：放在 index.html </head> 之前即可
+   風格：冷灰白底 + 極光漸層 + 通透玻璃卡片 + 懸浮膠囊導覽列
+   ============================================================ */
+
+/* ---------- 1. 色彩與基礎 Token ---------- */
+:root {
+  --bg:#f4f5f8; --ink:#0f172a; --ink-2:#334155; --ink-3:#586377; --ink-4:#667085;
+  --accent:#0b7f78; --red:#d92d20; --green:#0f8a4f; --amber:#b45309;
+  --line:rgba(15,23,42,.08);
+  --glass:rgba(255,255,255,.78); --glass-flat:rgba(255,255,255,.92); --glass-strong:rgba(255,255,255,.88);
+  --card-border:rgba(255,255,255,.75); --card-hi:rgba(255,255,255,.9);
+  --shadow:0 1px 2px rgba(15,23,42,.04), 0 10px 28px -10px rgba(15,23,42,.14);
+  --slate-bg:rgba(15,23,42,.05);
+  --input-bg:rgba(255,255,255,.9); --input-border:rgba(15,23,42,.10);
+  --header-bg:rgba(244,245,248,.72);
+  --nav-bg:rgba(255,255,255,.74); --nav-border:rgba(255,255,255,.8);
+  --nav-shadow:0 1px 2px rgba(15,23,42,.05), 0 18px 40px -12px rgba(15,23,42,.25);
+  --btn-pri-bg:linear-gradient(135deg,#0d8a80 0%,#0e7490 100%);
+  --btn-sec-bg:rgba(15,23,42,.05); --btn-sec-border:rgba(15,23,42,.05);
+  --soft-dark-accent:linear-gradient(135deg,#0d8a80 0%,#0e7490 100%);
+  --tint-accent:rgba(13,138,128,.12); --tint-accent-b:rgba(13,138,128,.30);
+  --blob1:rgba(94,234,212,.30); --blob2:rgba(129,140,248,.22);
+  --blob3:rgba(251,191,36,.12); --blob4:rgba(56,189,248,.18);
+  --r-card:20px;
+}
+:root[data-theme="dark"] {
+  --bg:#090d16; --ink:#f4f6fb; --ink-2:#cdd5e3; --ink-3:#9aa6bb; --ink-4:#8794ab;
+  --accent:#5eead4; --red:#fb7185; --green:#4ade80; --amber:#fbbf24;
+  --line:rgba(255,255,255,.08);
+  --glass:rgba(24,31,47,.70); --glass-flat:rgba(28,36,54,.88); --glass-strong:rgba(18,24,38,.90);
+  --card-border:rgba(255,255,255,.08); --card-hi:rgba(255,255,255,.06);
+  --shadow:0 1px 2px rgba(0,0,0,.30), 0 14px 32px -12px rgba(0,0,0,.55);
+  --slate-bg:rgba(255,255,255,.06);
+  --input-bg:rgba(255,255,255,.06); --input-border:rgba(255,255,255,.10);
+  --header-bg:rgba(9,13,22,.70);
+  --nav-bg:rgba(22,29,45,.74); --nav-border:rgba(255,255,255,.10);
+  --nav-shadow:0 1px 2px rgba(0,0,0,.4), 0 20px 44px -12px rgba(0,0,0,.7);
+  --btn-pri-bg:linear-gradient(135deg,#0f9488 0%,#0e7490 100%);
+  --btn-sec-bg:rgba(255,255,255,.07); --btn-sec-border:rgba(255,255,255,.06);
+  --soft-dark-accent:linear-gradient(135deg,#0f9488 0%,#0e7490 100%);
+  --tint-accent:rgba(94,234,212,.14); --tint-accent-b:rgba(94,234,212,.34);
+  --blob1:rgba(45,212,191,.16); --blob2:rgba(129,140,248,.16);
+  --blob3:rgba(251,191,36,.06); --blob4:rgba(56,189,248,.10);
+}
+
+html body { font-variant-numeric:tabular-nums; letter-spacing:-0.012em; }
+
+/* ---------- 2. 卡片與按鈕 ---------- */
+html body .glass-card {
+  border-radius:var(--r-card);
+  border:1px solid var(--card-border);
+  box-shadow:inset 0 1px 0 var(--card-hi), var(--shadow);
+  -webkit-backdrop-filter:blur(16px) saturate(150%); backdrop-filter:blur(16px) saturate(150%);
+}
+html body .btn-primary {
+  border:0; color:#fff;
+  box-shadow:0 6px 16px -6px rgba(14,116,144,.55), inset 0 1px 0 rgba(255,255,255,.22);
+}
+html body .btn-secondary { box-shadow:none; font-weight:700; }
+html body button:active, html body a:active { transform:scale(.97); }
+
+html body input, html body select, html body textarea {
+  border-radius:14px; border:1px solid var(--input-border);
+  transition:box-shadow .15s, border-color .15s;
+}
+html body input:focus, html body select:focus, html body textarea:focus {
+  border-color:var(--accent); box-shadow:0 0 0 4px var(--tint-accent);
+}
+
+/* ---------- 3. 頂部總欄（英雄數字） ---------- */
+html body header.sticky {
+  border-bottom:0;
+  -webkit-backdrop-filter:blur(28px) saturate(180%); backdrop-filter:blur(28px) saturate(180%);
+}
+html body #txt-current-month { font-size:15px; font-weight:800; letter-spacing:-0.02em; }
+html body #sticky-month-summary {
+  position:relative; overflow:hidden; padding:12px 16px;
+  background:
+    radial-gradient(120% 140% at 0% 0%, var(--tint-accent) 0%, transparent 60%),
+    var(--glass);
+}
+html body #txt-month-expense {
+  font-size:1.65rem; font-weight:800; letter-spacing:-0.035em; line-height:1.1;
+}
+
+/* ---------- 4. 懸浮膠囊導覽列 + 中央 FAB ---------- */
+html body nav.fixed {
+  left:14px; right:14px; bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
+  padding:6px 8px; border-radius:30px;
+  -webkit-backdrop-filter:blur(30px) saturate(190%); backdrop-filter:blur(30px) saturate(190%);
+}
+html body .tabbar-item {
+  border-radius:22px; padding:7px 4px; font-size:11px; font-weight:700;
+  transition:background-color .2s, color .2s;
+}
+html body .tabbar-item.active { color:var(--accent); background:var(--tint-accent); }
+html body .tabbar-item.active svg { stroke-width:2.4; }
+
+html body #qe-center-fan-btn {
+  width:54px; height:54px; border-radius:50%; margin-top:-14px;
+  border:0; color:#fff;
+  background:var(--btn-pri-bg);
+  box-shadow:0 0 0 5px var(--nav-bg), 0 12px 24px -6px rgba(14,116,144,.65), inset 0 1px 0 rgba(255,255,255,.3);
+  transition:transform .25s cubic-bezier(.3,1.4,.5,1);
+}
+html body #qe-center-fan-btn.active { transform:rotate(135deg); }
+
+html body #qe-fan-backdrop {
+  background:rgba(9,13,22,.35);
+  -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);
+}
+html body .qe-fan-node {
+  color:var(--ink); background:var(--glass-strong);
+  border:1px solid var(--card-border);
+  -webkit-backdrop-filter:blur(20px) saturate(180%); backdrop-filter:blur(20px) saturate(180%);
+  box-shadow:0 10px 24px -8px rgba(15,23,42,.35);
+}
+html body .qe-fan-node.is-more { color:#fff; background:var(--btn-pri-bg); border-color:transparent; }
+
+/* ---------- 5. 底部彈窗（Sheet）+ 抓取條 ---------- */
+html body .modal-sheet, html body .qe-sheet {
+  border-radius:28px 28px 0 0;
+  border:1px solid var(--card-border); border-bottom:0;
+  box-shadow:0 -20px 60px -20px rgba(0,0,0,.35);
+}
+html body .modal-sheet::before, html body .qe-sheet::before {
+  content:""; display:block; width:38px; height:5px; border-radius:99px;
+  background:var(--ink-4); opacity:.35; margin:-6px auto 12px;
+}
+@media (min-width:640px) { html body .modal-sheet, html body .qe-sheet { border-radius:28px; border-bottom:1px solid var(--card-border); } }
+html body [role="dialog"] { -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
+
+html body .qe-key-btn {
+  border:0; border-radius:16px; min-height:50px; font-size:20px; font-weight:700;
+  background:var(--btn-sec-bg);
+}
+html body .qe-key-btn:active { background:var(--tint-accent); }
+
+/* ---------- 6. 月曆 / 明細列 / 篩選 ---------- */
+html body .cal-day-btn { height:38px; border-radius:50%; font-weight:600; }
+html body .cal-day-btn.selected {
+  background:var(--btn-pri-bg); color:#fff !important;
+  box-shadow:0 6px 14px -4px rgba(14,116,144,.6);
+}
+html body .cal-day-dot { width:5px; height:5px; }
+
+html body .swipe-row-wrap { border-radius:18px; }
+html body .swipe-row-content {
+  border:1px solid var(--card-border); border-radius:18px;
+  background:var(--glass-flat); box-shadow:var(--shadow);
+}
+html body #tx-type-chips .ftype-chip { padding:7px 14px; font-size:13px; border-radius:999px; }
+html body .asset-sub-btn { border-radius:14px; padding:9px 0; }
+
+/* ---------- 7. Toast / 登入畫面 ---------- */
+html body #toast {
+  border-radius:999px; padding:11px 18px; border:1px solid var(--card-border);
+  -webkit-backdrop-filter:blur(24px) saturate(180%); backdrop-filter:blur(24px) saturate(180%);
+  box-shadow:0 14px 30px -10px rgba(0,0,0,.35);
+}
+html body #auth-screen {
+  background:
+    radial-gradient(60% 45% at 15% 10%, rgba(45,212,191,.28), transparent 70%),
+    radial-gradient(55% 45% at 90% 85%, rgba(99,102,241,.30), transparent 70%),
+    #0a0f1a;
+}
+html body #auth-screen .auth-panel {
+  background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.12);
+  border-radius:32px; box-shadow:0 30px 80px -20px rgba(0,0,0,.6);
+  -webkit-backdrop-filter:blur(30px) saturate(160%); backdrop-filter:blur(30px) saturate(160%);
+}
+
+/* ---------- 8. 無障礙 ---------- */
+@media (prefers-reduced-transparency: reduce) {
+  html body .glass-card, html body nav.fixed, html body header.sticky,
+  html body .modal-sheet, html body .qe-sheet { -webkit-backdrop-filter:none; backdrop-filter:none; }
+  :root { --glass:#fff; --nav-bg:#fff; --header-bg:#f4f5f8; }
+  :root[data-theme="dark"] { --glass:#161d2e; --nav-bg:#161d2e; --header-bg:#090d16; }
+}
