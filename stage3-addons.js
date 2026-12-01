@@ -48,6 +48,8 @@ function bindMoreButtons() {
     document.getElementById("csv-modal").classList.remove("hidden");
     if (window.lucide) window.lucide.createIcons();
   });
+  document.getElementById("more-open-photos")?.addEventListener("click", openPhotoModal);
+  document.getElementById("more-open-invoice")?.addEventListener("click", openInvoiceModal);
   document.getElementById("more-open-wizard")?.addEventListener("click", () => {
     openSettlementWizard();
   });
@@ -353,8 +355,17 @@ function openDraftEditor(draftId) {
 
 // 匯出 CSV（僅文字，不含照片）：讓使用者選「存到本機」或「分享／寄信」
 function openCsvExportChoice(blob, filename) {
+  openExportChoice(blob, filename, {
+    title: "匯出 CSV 備份",
+    note: "CSV 只包含文字資料，不含記帳照片（照片僅存在各自裝置本機）。",
+    mime: "text/csv",
+    onDone: () => localStorage.setItem(BACKUP_META_KEY, new Date().toISOString())
+  });
+}
+
+function openExportChoice(blob, filename, opt = {}) {
   document.getElementById("csv-export-choice")?.remove();
-  const markDone = () => localStorage.setItem(BACKUP_META_KEY, new Date().toISOString());
+  const markDone = () => { try { opt.onDone && opt.onDone(); } catch (e) {} };
   const downloadIt = () => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -370,8 +381,8 @@ function openCsvExportChoice(blob, filename) {
   wrap.style.zIndex = "80";
   wrap.innerHTML = `
     <div class="modal-sheet w-full max-w-md p-4 space-y-2.5 text-sm">
-      <div class="font-bold text-base">匯出 CSV 備份</div>
-      <p class="text-xs text-slate-400">CSV 只包含文字資料，不含記帳照片（照片僅存在各自裝置本機）。</p>
+      <div class="font-bold text-base">${window.esc(opt.title || "匯出")}</div>
+      <p class="text-xs text-slate-400">${window.esc(opt.note || "")}</p>
       <button id="csvx-save" class="w-full py-3 rounded-2xl btn-primary font-bold">儲存到本機（下載）</button>
       <button id="csvx-share" class="w-full py-3 rounded-2xl btn-secondary font-bold">分享／寄信（可選 Mail、檔案、雲端硬碟）</button>
       <button id="csvx-cancel" class="w-full py-2 text-slate-400 font-semibold">取消</button>
@@ -382,18 +393,18 @@ function openCsvExportChoice(blob, filename) {
   wrap.querySelector("#csvx-cancel").onclick = close;
   wrap.querySelector("#csvx-save").onclick = () => {
     downloadIt(); markDone(); close();
-    window.showToast("已下載 CSV 到本機");
+    window.showToast("已下載到本機");
   };
   wrap.querySelector("#csvx-share").onclick = async () => {
-    const file = new File([blob], filename, { type: "text/csv" });
+    const file = new File([blob], filename, { type: opt.mime || blob.type || "application/octet-stream" });
     try {
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: filename, text: "記帳備份 CSV" });
+        await navigator.share({ files: [file], title: filename, text: opt.title || filename });
         markDone(); close(); window.showToast("已開啟分享選單");
       } else {
         // 不支援檔案分享的瀏覽器：先下載，再開啟郵件 App 請使用者附上剛下載的檔案
         downloadIt(); markDone(); close();
-        window.location.href = `mailto:?subject=${encodeURIComponent("記帳備份 " + filename)}&body=${encodeURIComponent("請附上剛下載的 CSV 檔：" + filename)}`;
+        window.location.href = `mailto:?subject=${encodeURIComponent("記帳備份 " + filename)}&body=${encodeURIComponent("請附上剛下載的檔案：" + filename)}`;
       }
     } catch (err) {
       if (err && err.name === "AbortError") return; // 使用者取消分享
@@ -607,4 +618,303 @@ function openSettlementWizard() {
 
 function escHtml(t) {
   return String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
+}
+
+/* =====================================================================
+   照片備份／還原（換機用）— 純前端 zip（不壓縮），不經過任何雲端
+   ===================================================================== */
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+
+function buildZip(files) {
+  const enc = new TextEncoder();
+  const parts = [], central = [];
+  let offset = 0;
+  files.forEach(f => {
+    const nameB = enc.encode(f.name), crc = crc32(f.data), size = f.data.length;
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+    lh.setUint16(8, 0, true); lh.setUint16(10, 0, true); lh.setUint16(12, 0x21, true);
+    lh.setUint32(14, crc, true); lh.setUint32(18, size, true); lh.setUint32(22, size, true);
+    lh.setUint16(26, nameB.length, true); lh.setUint16(28, 0, true);
+    parts.push(lh.buffer, nameB, f.data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+    ch.setUint16(10, 0, true); ch.setUint16(12, 0, true); ch.setUint16(14, 0x21, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, size, true); ch.setUint32(24, size, true);
+    ch.setUint16(28, nameB.length, true); ch.setUint32(42, offset, true);
+    central.push(ch.buffer, nameB);
+    offset += 30 + nameB.length + size;
+  });
+  const cdSize = central.reduce((a, b) => a + b.byteLength, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end.buffer], { type: "application/zip" });
+}
+
+async function readZip(file) {
+  const buf = await file.arrayBuffer();
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder();
+  let eocd = -1;
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) { if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; } }
+  if (eocd < 0) throw new Error("不是有效的 zip 檔");
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const out = [];
+  for (let n = 0; n < count; n++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+    const lho = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nlen));
+    p += 46 + nlen + elen + clen;
+    const dStart = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
+    let data = u8.slice(dStart, dStart + csize);
+    if (method === 8) {
+      data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+    } else if (method !== 0) continue;
+    out.push({ name, data });
+  }
+  return out;
+}
+
+function ensureModal(id, html) {
+  if (document.getElementById(id)) return document.getElementById(id);
+  const wrap = document.createElement("div");
+  wrap.id = id;
+  wrap.setAttribute("role", "dialog");
+  wrap.setAttribute("aria-modal", "true");
+  wrap.className = "hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4";
+  wrap.innerHTML = `<div class="modal-sheet w-full max-w-lg p-4 space-y-3 max-h-[92vh] overflow-y-auto text-xs">${html}</div>`;
+  wrap.addEventListener("click", (e) => { if (e.target === wrap) wrap.classList.add("hidden"); });
+  document.body.appendChild(wrap);
+  wrap.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => wrap.classList.add("hidden")));
+  return wrap;
+}
+
+async function openPhotoModal() {
+  const m = ensureModal("photo-modal", `
+    <div class="flex justify-between items-center border-b pb-2.5">
+      <h3 class="text-base font-bold flex items-center gap-1.5"><i data-lucide="images" class="w-4 h-4 text-pink-400"></i> 照片備份／還原</h3>
+      <button data-close aria-label="關閉視窗" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+    </div>
+    <p class="text-slate-400">記帳照片只存在各自的手機裡。換機前在舊手機匯出，新手機匯入後，照片會自動回到原本的記帳上（記帳資料本身已由雲端同步）。</p>
+    <div id="photo-count" class="font-bold text-pink-400">讀取中…</div>
+    <button id="btn-photo-export" class="w-full py-2.5 rounded-xl btn-primary font-bold">匯出本機照片（.zip）</button>
+    <div class="pt-1 border-t space-y-2">
+      <div class="font-bold">匯入照片備份</div>
+      <input type="file" id="inp-photo-zip" accept=".zip,application/zip" class="w-full p-2">
+      <div id="photo-import-msg" class="text-slate-400"></div>
+    </div>`);
+  if (window.lucide) window.lucide.createIcons();
+  m.classList.remove("hidden");
+  const countEl = m.querySelector("#photo-count");
+  const refreshCount = async () => {
+    try { const all = await window.__PhotoDB.all(); countEl.textContent = `這台裝置目前有 ${all.length} 張照片`; return all; }
+    catch (e) { countEl.textContent = "無法讀取本機照片（瀏覽器不支援或被封鎖）"; return []; }
+  };
+  await refreshCount();
+
+  m.querySelector("#btn-photo-export").onclick = async () => {
+    const all = await refreshCount();
+    if (!all.length) return window.showToast("這台裝置沒有照片可匯出", true);
+    const files = [];
+    for (const [key, blob] of all) files.push({ name: `${key}.jpg`, data: new Uint8Array(await blob.arrayBuffer()) });
+    openExportChoice(buildZip(files), `記帳照片備份_${new Date().toISOString().slice(0, 10)}.zip`, {
+      title: "匯出照片備份",
+      note: `共 ${files.length} 張照片，檔案不含任何記帳文字資料。請妥善保管。`,
+      mime: "application/zip"
+    });
+  };
+  m.querySelector("#inp-photo-zip").onchange = async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const msg = m.querySelector("#photo-import-msg");
+    msg.textContent = "匯入中…";
+    try {
+      const entries = await readZip(f);
+      let n = 0;
+      for (const en of entries) {
+        if (!/\.(jpe?g|png|webp)$/i.test(en.name)) continue;
+        const key = en.name.split("/").pop().replace(/\.[^.]+$/, "");
+        if (!key) continue;
+        await window.__PhotoDB.put(key, new Blob([en.data], { type: "image/jpeg" }));
+        n++;
+      }
+      msg.textContent = `已匯入 ${n} 張照片`;
+      window.showToast(`已還原 ${n} 張照片`);
+      await refreshCount();
+      window.__FINANCE_APP__?.refreshView?.();
+    } catch (err) {
+      msg.textContent = "匯入失敗：" + (err.message || err);
+    }
+    e.target.value = "";
+  };
+}
+
+/* =====================================================================
+   雲端發票對帳（匯入比對）— 貼上文字或選 CSV，與記帳明細比對
+   ===================================================================== */
+function splitRow(line) {
+  const cells = []; let cur = "", q = false;
+  const delim = line.includes("\t") ? "\t" : ",";
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') { if (q && line[i + 1] === '"') { cur += '"'; i++; } else q = !q; }
+    else if (ch === delim && !q) { cells.push(cur.trim()); cur = ""; }
+    else cur += ch;
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+function toIso(y, m, d) {
+  y = Number(y); if (y < 1911) y += 1911;
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+const DATE_RE = /(\d{2,4})\s*[\/\-.年]\s*(\d{1,2})\s*[\/\-.月]\s*(\d{1,2})/;
+const DATE8_RE = /\b(20\d{2})(\d{2})(\d{2})\b/;
+const INV_RE = /\b([A-Za-z]{2})[- ]?(\d{8})\b/;
+
+function parseInvoices(text) {
+  const lines = String(text || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (!lines.length) return [];
+  let map = null, start = 0;
+  const first = splitRow(lines[0]);
+  if (first.some(c => /日期/.test(c)) && first.some(c => /金額|總計|合計/.test(c))) {
+    map = {
+      date: first.findIndex(c => /日期/.test(c)),
+      amt: first.findIndex(c => /金額|總計|合計/.test(c) && !/稅/.test(c)),
+      no: first.findIndex(c => /發票號碼|發票編號/.test(c)),
+      store: first.findIndex(c => /賣方|店家|商店|商家|營業人/.test(c))
+    };
+    start = 1;
+  }
+  const out = [];
+  for (let i = start; i < lines.length; i++) {
+    const cells = splitRow(lines[i]);
+    let date = "", amount = NaN, no = "", store = "";
+    if (map && map.date >= 0 && map.amt >= 0) {
+      const dm = (cells[map.date] || "").match(DATE_RE) || (cells[map.date] || "").match(DATE8_RE);
+      if (dm) date = toIso(dm[1], dm[2], dm[3]);
+      amount = parseFloat(String(cells[map.amt] || "").replace(/[^\d.\-]/g, ""));
+      no = map.no >= 0 ? (cells[map.no] || "").replace(/[- ]/g, "").toUpperCase() : "";
+      store = map.store >= 0 ? (cells[map.store] || "") : "";
+    } else {
+      let rest = lines[i];
+      const dm = rest.match(DATE_RE) || rest.match(DATE8_RE);
+      if (dm) { date = toIso(dm[1], dm[2], dm[3]); rest = rest.replace(dm[0], " "); }
+      const im = rest.match(INV_RE);
+      if (im) { no = (im[1] + im[2]).toUpperCase(); rest = rest.replace(im[0], " "); }
+      const nums = rest.match(/\d[\d,]*(?:\.\d+)?/g) || [];
+      if (nums.length) { amount = parseFloat(nums[nums.length - 1].replace(/,/g, "")); rest = rest.replace(nums[nums.length - 1], " "); }
+      store = rest.split(/[,\t|]+/).map(x => x.trim()).filter(x => x && !/^\d+$/.test(x)).sort((a, b) => b.length - a.length)[0] || "";
+    }
+    if (!date || isNaN(amount) || amount <= 0) continue;
+    if (!no) { const im = (cells.join(" ")).match(INV_RE); if (im) no = (im[1] + im[2]).toUpperCase(); }
+    out.push({ date, amount, no, store });
+  }
+  return out;
+}
+
+function dayDiff(a, b) { return Math.abs((Date.parse(a) - Date.parse(b)) / 86400000); }
+
+function matchInvoices(invoices, txList) {
+  const cand = txList.filter(t => t.type === "支出" || t.type === "應付款項");
+  const used = new Set(), matched = [], unmatched = [];
+  const rest = [];
+  invoices.forEach(inv => {
+    const t = inv.no && cand.find(x => x.invoiceNo === inv.no && !used.has(x.id));
+    if (t) { used.add(t.id); matched.push({ inv, tx: t, how: "已綁定發票" }); } else rest.push(inv);
+  });
+  rest.sort((a, b) => a.date.localeCompare(b.date)).forEach(inv => {
+    let best = null, bestDiff = 99;
+    cand.forEach(t => {
+      if (used.has(t.id) || t.invoiceNo) return;
+      if (Math.abs(Math.abs(Number(t.amount || 0)) - inv.amount) > 0.5) return;
+      const d = dayDiff(String(t.date).replace(/\//g, "-"), inv.date);
+      if (d <= 1 && d < bestDiff) { best = t; bestDiff = d; }
+    });
+    if (best) { used.add(best.id); matched.push({ inv, tx: best, how: bestDiff === 0 ? "金額＋日期相符" : "金額相符、日期差 1 天" }); }
+    else unmatched.push(inv);
+  });
+  return { matched, unmatched };
+}
+
+function openInvoiceModal() {
+  const m = ensureModal("invoice-modal", `
+    <div class="flex justify-between items-center border-b pb-2.5">
+      <h3 class="text-base font-bold flex items-center gap-1.5"><i data-lucide="receipt" class="w-4 h-4 text-amber-400"></i> 雲端發票對帳</h3>
+      <button data-close aria-label="關閉視窗" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+    </div>
+    <p class="text-slate-400">貼上或選擇發票明細（日期、金額，有發票號碼與店家更好），App 會比對你已記的帳，找出「有發票但沒記帳」。比對只在這台裝置進行。</p>
+    <textarea id="inv-text" rows="5" class="w-full p-2" placeholder="例：2026/11/30,7-ELEVEN,250,AB12345678"></textarea>
+    <input type="file" id="inv-file" accept=".csv,.txt,text/csv,text/plain" class="w-full p-2">
+    <button id="inv-run" class="w-full py-2.5 rounded-xl btn-primary font-bold">解析並對帳</button>
+    <div id="inv-result" class="space-y-2"></div>`);
+  if (window.lucide) window.lucide.createIcons();
+  m.classList.remove("hidden");
+  const textEl = m.querySelector("#inv-text"), resEl = m.querySelector("#inv-result");
+
+  m.querySelector("#inv-file").onchange = async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    textEl.value = await f.text();
+  };
+
+  m.querySelector("#inv-run").onclick = () => {
+    const invoices = parseInvoices(textEl.value);
+    if (!invoices.length) { resEl.innerHTML = `<div class="text-rose-400">解析不到任何發票，請確認每筆有日期與金額。</div>`; return; }
+    const state = window.__FINANCE_APP__.getState();
+    const isShared = state.activeBookId !== "personal";
+    const list = isShared ? state.sharedTx : state.personalTx;
+    const { matched, unmatched } = matchInvoices(invoices, list || []);
+    const e = window.esc, fmt = (n) => Math.round(n).toLocaleString();
+
+    resEl.innerHTML = `
+      <div class="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-1.5">
+        <div class="font-bold text-rose-400">有發票、沒記帳（${unmatched.length}）</div>
+        ${unmatched.map((inv, i) => `
+          <div class="flex items-center justify-between gap-2 py-1 border-b last:border-0">
+            <div class="min-w-0"><div class="font-semibold truncate">${e(inv.store || "（無店家）")} · NT$ ${fmt(inv.amount)}</div><div class="text-slate-400">${e(inv.date)} ${e(inv.no)}</div></div>
+            <button data-fill="${i}" class="shrink-0 px-2.5 py-1 rounded-lg btn-primary font-bold">補記</button>
+          </div>`).join("") || `<div class="text-emerald-400">全部發票都有對應的記帳 🎉</div>`}
+      </div>
+      <div class="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-1.5">
+        <div class="flex items-center justify-between"><div class="font-bold text-emerald-400">已對上記帳（${matched.length}）</div>
+          ${matched.some(x => x.inv.no && x.tx.invoiceNo !== x.inv.no) ? `<button id="inv-bind-all" class="px-2.5 py-1 rounded-lg btn-secondary font-bold">全部綁定發票號碼</button>` : ""}</div>
+        ${matched.map(x => `
+          <div class="py-1 border-b last:border-0">
+            <div class="font-semibold truncate">${e(x.tx.name || x.tx.subCat || x.tx.mainCat || "")} · NT$ ${fmt(Math.abs(Number(x.tx.amount || 0)))}</div>
+            <div class="text-slate-400">${e(x.inv.date)} ${e(x.inv.no)} · ${e(x.how)}</div>
+          </div>`).join("") || `<div class="text-slate-400">沒有對上的項目</div>`}
+      </div>`;
+
+    resEl.querySelectorAll("[data-fill]").forEach(btn => {
+      btn.onclick = () => {
+        const inv = unmatched[parseInt(btn.dataset.fill, 10)];
+        m.classList.add("hidden");
+        window.__openQuickSheet?.(null, { type: "支出", amount: inv.amount, name: inv.store || "", date: inv.date, invoiceNo: inv.no });
+      };
+    });
+    const bindAll = resEl.querySelector("#inv-bind-all");
+    if (bindAll) bindAll.onclick = async () => {
+      const uid = auth.currentUser.uid;
+      let n = 0;
+      for (const x of matched) {
+        if (!x.inv.no || x.tx.invoiceNo === x.inv.no) continue;
+        try {
+          const ref = isShared ? doc(db, "sharedBooks", state.activeBookId, "transactions", x.tx.id) : doc(db, "users", uid, "transactions", x.tx.id);
+          await updateDoc(ref, { invoiceNo: x.inv.no });
+          n++;
+        } catch (err) {}
+      }
+      window.showToast(`已綁定 ${n} 筆發票號碼`);
+      bindAll.remove();
+    };
+  };
+}

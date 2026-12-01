@@ -30,9 +30,20 @@ const PhotoDB = (() => {
   return {
     put: (k, blob) => run("readwrite", st => st.put(blob, k)),
     get: (k) => run("readonly", st => st.get(k)),
-    del: (k) => run("readwrite", st => st.delete(k))
+    del: (k) => run("readwrite", st => st.delete(k)),
+    all: async () => {
+      const db = await open();
+      return new Promise((res, rej) => {
+        const t = db.transaction("photos", "readonly");
+        const st = t.objectStore("photos");
+        const kr = st.getAllKeys(), vr = st.getAll();
+        t.oncomplete = () => res(kr.result.map((k, i) => [k, vr.result[i]]));
+        t.onerror = t.onabort = () => rej(t.error);
+      });
+    }
   };
 })();
+window.__PhotoDB = PhotoDB;
 
 async function compressImage(file, maxDim = 1280, quality = 0.72) {
   const url = URL.createObjectURL(file);
@@ -49,6 +60,7 @@ async function compressImage(file, maxDim = 1280, quality = 0.72) {
   } finally { URL.revokeObjectURL(url); }
 }
 
+let pendingInvoiceNo = "";
 let pendingPhotoBlob = null;
 let pendingPhotoRemoved = false;
 let pendingPhotoUrl = "";
@@ -1348,16 +1360,24 @@ function buildQuickEntryUI() {
   sheet.setAttribute("aria-modal", "true");
   sheet.className = "hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4";
   sheet.innerHTML = `
-    <div id="qe-sheet-card" class="qe-sheet w-full max-w-md p-4 space-y-2 max-h-[94vh] overflow-y-auto text-xs">
-      <div id="qe-grabber-zone" class="pt-0.5 pb-1 flex flex-col items-center cursor-grab">
+    <div id="qe-sheet-card" class="qe-sheet w-full max-w-md p-3 space-y-1.5 overflow-y-auto text-xs">
+      <div id="qe-grabber-zone" class="pb-0.5 flex flex-col items-center cursor-grab">
         <div class="w-10 h-1.5 rounded-full bg-slate-400/40"></div>
       </div>
 
-      <div class="flex items-center justify-between gap-2 pb-1.5 border-b">
+      <div class="flex items-center justify-between gap-2 pb-1 border-b">
         <div class="flex gap-1 bg-slate-800/40 p-1 rounded-2xl">
           ${["支出", "收入", "轉帳"].map(t => `<button data-qtype="${t}" class="qe-type-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">${t}</button>`).join("")}
         </div>
         <div class="flex items-center gap-1.5">
+          <div id="qe-photo-preview" class="hidden shrink-0">
+            <div class="flex items-center gap-1">
+              <img id="qe-photo-thumb" alt="" class="w-8 h-8 rounded-lg object-cover">
+              <button type="button" id="qe-photo-remove" aria-label="移除照片" class="text-rose-400 font-bold px-1">×</button>
+            </div>
+          </div>
+          <label for="qe-photo-inp" title="附加照片（只存在這台裝置）" class="p-1.5 rounded-xl btn-secondary cursor-pointer inline-flex items-center"><i data-lucide="camera" class="w-4 h-4"></i></label>
+          <input type="file" id="qe-photo-inp" accept="image/*" class="hidden">
           <button id="qe-more-toggle" class="px-2.5 py-1.5 rounded-xl btn-secondary text-xs font-bold">進階欄位</button>
           <button id="qe-close-btn" aria-label="關閉視窗" class="p-1.5 text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
         </div>
@@ -1365,19 +1385,19 @@ function buildQuickEntryUI() {
 
       <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5" id="qe-presets-bar"></div>
 
-      <div class="p-3 rounded-2xl bg-slate-800/40 border flex items-center justify-between gap-2 min-w-0">
+      <div class="p-2.5 rounded-2xl bg-slate-800/40 border flex items-center justify-between gap-2 min-w-0">
         <div class="min-w-0 flex-1">
           <div class="text-xs font-bold text-cyan-400 truncate" id="qe-sel-summary">支出 · 飲食 · 午餐</div>
-          <input type="text" id="qe-name-input" class="mt-1.5 px-2.5 py-1.5 w-full" placeholder="備註名稱（可選）">
+          <input type="text" id="qe-name-input" class="mt-1 px-2.5 py-1 w-full" placeholder="備註名稱（可選）">
         </div>
         <div class="text-right shrink-0">
           <div class="text-xs font-bold text-slate-400" id="qe-cur-label">TWD</div>
-          <div id="qe-amount-display" class="text-3xl font-extrabold tracking-tight text-cyan-400">0</div>
+          <div id="qe-amount-display" class="text-2xl font-extrabold tracking-tight text-cyan-400">0</div>
         </div>
       </div>
 
       <div class="min-w-0">
-        <select id="qe-acc-sel" aria-label="選擇帳戶" class="w-full p-2 font-bold"></select>
+        <select id="qe-acc-sel" aria-label="選擇帳戶" class="w-full p-1.5 font-bold"></select>
       </div>
 
       <div id="qe-xfer-to-wrap" class="hidden min-w-0">
@@ -1396,39 +1416,25 @@ function buildQuickEntryUI() {
         <div id="qe-sub-chips" class="flex items-center gap-1.5 overflow-x-auto pb-0.5"></div>
       </div>
 
-      <div class="flex items-center gap-2 min-w-0">
-        <label for="qe-photo-inp" class="px-2.5 py-1.5 rounded-xl btn-secondary text-xs font-bold cursor-pointer inline-flex items-center gap-1 shrink-0">
-          <i data-lucide="camera" class="w-4 h-4"></i><span>附加照片</span>
-        </label>
-        <input type="file" id="qe-photo-inp" accept="image/*" class="hidden">
-        <div id="qe-photo-preview" class="hidden shrink-0">
-          <div class="flex items-center gap-1.5">
-            <img id="qe-photo-thumb" alt="" class="w-9 h-9 rounded-lg object-cover">
-            <button type="button" id="qe-photo-remove" class="text-xs text-rose-400 font-bold">移除</button>
-          </div>
+      <div id="qe-advanced-panel" class="hidden p-2 rounded-2xl bg-slate-800/40 border space-y-1.5">
+        <div class="grid grid-cols-3 gap-1.5">
+          <select id="qe-proj-sel" aria-label="專案" class="w-full p-1.5 min-w-0"></select>
+          <input type="number" inputmode="decimal" id="qe-fee-inp" aria-label="手續費" class="w-full p-1.5 min-w-0" placeholder="手續費">
+          <input type="text" id="qe-tags-inp" aria-label="標籤" class="w-full p-1.5 min-w-0" placeholder="#標籤">
         </div>
-        <span class="text-[11px] text-slate-400 truncate">照片只存在這台裝置</span>
+        <button id="qe-save-combo-btn" class="w-full py-1.5 rounded-xl btn-secondary font-semibold">存為雲端常用組合</button>
       </div>
 
-      <div id="qe-advanced-panel" class="hidden p-3 rounded-2xl bg-slate-800/40 border space-y-2">
-        <div class="grid grid-cols-2 gap-2">
-          <div><span class="text-slate-400">專案</span><select id="qe-proj-sel" aria-label="專案" class="w-full p-2 mt-1"></select></div>
-          <div><span class="text-slate-400">手續費</span><input type="number" inputmode="decimal" id="qe-fee-inp" class="w-full p-2 mt-1" placeholder="0"></div>
-        </div>
-        <div><span class="text-slate-400">標籤</span><input type="text" id="qe-tags-inp" class="w-full p-2 mt-1" placeholder="#外食"></div>
-        <button id="qe-save-combo-btn" class="w-full py-2 rounded-xl btn-secondary font-semibold">存為雲端常用組合</button>
-      </div>
-
-      <div class="grid grid-cols-4 gap-1.5 pt-0.5">
+      <div class="grid grid-cols-4 gap-1.5">
         ${["7","8","9","⌫","4","5","6","×","1","2","3","÷","C","0","+","-"].map(k => `
           <button type="button" data-key="${k}" class="qe-key-btn rounded-2xl">${esc(k)}</button>
         `).join("")}
       </div>
 
-      <div class="grid grid-cols-3 gap-2 pt-1">
+      <div class="grid grid-cols-3 gap-1.5">
         <button type="button" data-key="=" class="qe-key-btn rounded-2xl font-extrabold">=</button>
-        <button id="qe-save-again-btn" class="py-3 rounded-2xl btn-secondary text-sm font-bold">再記一筆</button>
-        <button id="qe-save-btn" class="py-3 rounded-2xl btn-primary text-sm font-bold">完成儲存</button>
+        <button id="qe-save-again-btn" class="py-2.5 rounded-2xl btn-secondary text-sm font-bold">再記一筆</button>
+        <button id="qe-save-btn" class="py-2.5 rounded-2xl btn-primary text-sm font-bold">完成儲存</button>
       </div>
     </div>
   `;
@@ -1454,6 +1460,7 @@ function buildQuickEntryUI() {
       pendingPhotoBlob = await compressImage(f);
       pendingPhotoRemoved = false;
       showPhotoPreview(pendingPhotoBlob);
+      window.showToast("照片只存在這台裝置");
     } catch (err) {
       window.showToast("照片處理失敗，請換一張再試", true);
     }
@@ -1565,7 +1572,8 @@ function openQuickSheet(editTx, presetSeed) {
   projSel.innerHTML = `<option value="">無專案</option>` + (state.projects || []).map(p => `<option value="${esc(p.name)}" ${p.name === editTx?.project ? "selected" : ""}>${esc(p.name)}</option>`).join("");
 
   const dateInp = document.getElementById("qe-date-inp");
-  dateInp.value = normalizeDateForInput(editTx?.date);
+  dateInp.value = normalizeDateForInput(editTx?.date || presetSeed?.date);
+  pendingInvoiceNo = (!editTx && presetSeed?.invoiceNo) ? presetSeed.invoiceNo : "";
   document.getElementById("qe-date-today").className = `px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0 ${dateInp.value === formatIsoDate(new Date()) ? "btn-primary" : "btn-secondary"}`;
   document.getElementById("qe-date-yest").className = `px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0 ${dateInp.value === formatIsoDate(new Date(Date.now() - 86400000)) ? "btn-primary" : "btn-secondary"}`;
 
@@ -1592,7 +1600,7 @@ function renderPresetsBar() {
   const bar = document.getElementById("qe-presets-bar");
   const list = getPresetsList();
   bar.innerHTML = list.map((p, idx) => `
-    <button data-pidx="${idx}" class="qe-preset-chip shrink-0 px-3 py-1.5 rounded-full btn-secondary text-xs font-bold">${esc(p.label)}</button>
+    <button data-pidx="${idx}" class="qe-preset-chip shrink-0 px-3 py-1 rounded-full btn-secondary text-xs font-bold">${esc(p.label)}</button>
   `).join("");
   bar.querySelectorAll(".qe-preset-chip").forEach(btn => {
     let holdTimer = null;
@@ -1636,7 +1644,7 @@ function renderCategoryChips() {
   const sRow = document.getElementById("qe-sub-chips");
 
   mRow.innerHTML = orderedMains.map(m => `
-    <button type="button" data-m="${esc(m)}" style="--cc:${catColor(m)}" class="qe-m-chip qe-cat-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-bold ${m === selectedMainCat ? "is-on" : ""}"><span class="qe-cat-dot"></span>${esc(m)}</button>
+    <button type="button" data-m="${esc(m)}" style="--cc:${catColor(m)}" class="qe-m-chip qe-cat-chip shrink-0 px-3 py-1 rounded-full text-xs font-bold ${m === selectedMainCat ? "is-on" : ""}"><span class="qe-cat-dot"></span>${esc(m)}</button>
   `).join("");
 
   const subs = cats[selectedMainCat] || ["一般"];
@@ -1645,7 +1653,7 @@ function renderCategoryChips() {
   sRow.style.setProperty("--cc", catColor(selectedMainCat));
   sRow.classList.add("qe-sub-row");
   sRow.innerHTML = subs.map((sub, i) => `
-    <button type="button" data-s="${esc(sub)}" style="--cc:${catColor(selectedMainCat)}" class="qe-s-chip qe-sub-chip shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold ${i % 2 ? "alt" : ""} ${sub === selectedSubCat ? "is-on" : ""}">${esc(sub)}</button>
+    <button type="button" data-s="${esc(sub)}" style="--cc:${catColor(selectedMainCat)}" class="qe-s-chip qe-sub-chip shrink-0 px-3 py-1 rounded-lg text-xs font-semibold ${i % 2 ? "alt" : ""} ${sub === selectedSubCat ? "is-on" : ""}">${esc(sub)}</button>
   `).join("");
 
   mRow.querySelectorAll(".qe-m-chip").forEach(b => {
@@ -1780,6 +1788,7 @@ async function commitQuickTx(keepOpen) {
       payerEmail: state.currentUser.email,
       payerLabel: state.currentUser.email,
       hasPhoto: !!pendingPhotoBlob,
+      ...(pendingInvoiceNo ? { invoiceNo: pendingInvoiceNo } : {}),
       updatedAt: now.toISOString()
     };
 
@@ -1798,6 +1807,7 @@ async function commitQuickTx(keepOpen) {
     }
   }
   resetPhotoUI();
+  pendingInvoiceNo = "";
 
   window.showToast(`已儲存 ${currentType} $${amt.toLocaleString()}`);
 
@@ -1814,6 +1824,15 @@ loadLocalMeta();
 injectEnhancedStyles();
 
 // 回到「今天」：切到當月 + 單日檢視 + 選中今天
+window.__openQuickSheet = (tx, seed) => openQuickSheet(tx, seed);
+
+// 首頁 = 「記帳」分頁 + 今天的單日明細
+function goHome() {
+  const ledgerTab = document.querySelector('nav .tabbar-item[data-tab="tab-ledger"]');
+  if (ledgerTab && !ledgerTab.classList.contains("active")) ledgerTab.click();
+  goToToday();
+}
+
 function goToToday() {
   selectedIsoDay = formatIsoDate(new Date());
   ledgerViewMode = "day";
@@ -1829,7 +1848,7 @@ document.addEventListener("visibilitychange", () => {
   const awayMs = lastHiddenAt ? Date.now() - lastHiddenAt : 0;
   const sheetOpen = !document.getElementById("qe-modal")?.classList.contains("hidden") && !!document.getElementById("qe-modal");
   // 跨日，或離開超過 10 分鐘再回來 → 自動回到今天
-  if (qeBooted && !sheetOpen && (today !== lastTodayStamp || awayMs > 10 * 60 * 1000)) goToToday();
+  if (qeBooted && !sheetOpen && (today !== lastTodayStamp || awayMs > 10 * 60 * 1000)) goHome();
   lastTodayStamp = today;
 });
 
@@ -1839,13 +1858,13 @@ function bootQuickEntry() {
   if (!st || !st.currentUser) return;
   qeBooted = true;
   buildQuickEntryUI();
-  goToToday();
-  if (window.__finDataReady) setTimeout(goToToday, 0);
+  goHome();
+  if (window.__finDataReady) setTimeout(goHome, 0);
 }
 
 window.addEventListener("finance:ready", bootQuickEntry);
 // 雲端資料（月份清單）載入完成後，再跳到今天，避免一開始月份還沒就緒而停在舊月份
-window.addEventListener("finance:dataReady", () => { bootQuickEntry(); goToToday(); });
+window.addEventListener("finance:dataReady", () => { bootQuickEntry(); goHome(); });
 window.addEventListener("finance:render", () => {
   bootQuickEntry();
   patchLedgerAndBalances();

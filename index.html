@@ -256,7 +256,7 @@
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=2">
+  <link rel="stylesheet" href="modern-theme.css?v=3">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
@@ -607,6 +607,14 @@
             <span class="flex items-center gap-2.5"><i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-400"></i> MOZE 4.0 CSV 匯入 / 匯出備份</span>
             <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
           </button>
+          <button id="more-open-invoice" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
+            <span class="flex items-center gap-2.5"><i data-lucide="receipt" class="w-4 h-4 text-amber-400"></i> 雲端發票對帳（匯入比對）</span>
+            <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
+          </button>
+          <button id="more-open-photos" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
+            <span class="flex items-center gap-2.5"><i data-lucide="images" class="w-4 h-4 text-pink-400"></i> 照片備份／還原（換機用）</span>
+            <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
+          </button>
           <button id="btn-sync-sheet" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
             <span class="flex items-center gap-2.5"><i data-lucide="cloud-upload" class="w-4 h-4 text-cyan-400"></i> 同步明細至個人 Google Sheet</span>
             <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
@@ -944,7 +952,7 @@
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        ["book-picker-modal", "manage-modal", "stock-modal", "salary-modal", "accounts-modal", "add-account-modal", "qe-modal", "drafts-modal", "csv-modal", "wizard-modal"].forEach(id => {
+        ["book-picker-modal", "manage-modal", "stock-modal", "salary-modal", "accounts-modal", "add-account-modal", "qe-modal", "drafts-modal", "csv-modal", "wizard-modal", "invoice-modal", "photo-modal"].forEach(id => {
           document.getElementById(id)?.classList.add("hidden");
         });
       }
@@ -1648,7 +1656,7 @@
     })();
   </script>
 
-  <script type="module" src="./stage3-addons.js?v=6"></script>
-  <script type="module" src="./quick-entry.js?v=8"></script>
+  <script type="module" src="./stage3-addons.js?v=7"></script>
+  <script type="module" src="./quick-entry.js?v=9"></script>
 </body>
 </html>

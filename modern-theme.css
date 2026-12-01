@@ -125,7 +125,7 @@ html body .modal-sheet, html body .qe-sheet {
   border:1px solid var(--card-border); border-bottom:0;
   box-shadow:0 -20px 60px -20px rgba(0,0,0,.35);
 }
-html body .modal-sheet::before, html body .qe-sheet::before {
+html body .modal-sheet::before {
   content:""; display:block; width:38px; height:5px; border-radius:99px;
   background:var(--ink-4); opacity:.35; margin:-6px auto 12px;
 }
@@ -133,7 +133,7 @@ html body .modal-sheet::before, html body .qe-sheet::before {
 html body [role="dialog"] { -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
 
 html body .qe-key-btn {
-  border:0; border-radius:16px; min-height:50px; font-size:20px; font-weight:700;
+  border:0; border-radius:14px; min-height:clamp(36px, 5.6dvh, 48px); font-size:19px; font-weight:700; padding:0;
   background:var(--btn-sec-bg);
 }
 html body .qe-key-btn:active { background:var(--tint-accent); }
@@ -222,3 +222,18 @@ html body .qe-sub-chip.is-on {
 /* 明細列照片標記 */
 html body .qe-photo-badge { display:inline-block; vertical-align:middle; font-size:12px; cursor:pointer; }
 
+
+/* ---------- 10. 記帳視窗緊湊版：未展開 / 展開「進階欄位」都盡量一頁看完 ---------- */
+html body .qe-sheet {
+  max-height:calc(100dvh - env(safe-area-inset-top,0px) - 6px);
+  padding-bottom:calc(env(safe-area-inset-bottom,0px) + .5rem);
+  overscroll-behavior:contain;
+}
+html body .qe-sheet::before { display:none; }
+html body .qe-sheet input, html body .qe-sheet select { border-radius:12px; }
+html body .qe-sheet #qe-grabber-zone { padding-top:2px; padding-bottom:2px; }
+html body .qe-sheet .qe-sub-row { padding:4px 6px; }
+@media (max-height:700px) {
+  html body .qe-key-btn { min-height:34px; font-size:17px; }
+  html body .qe-sheet #qe-amount-display { font-size:1.4rem; }
+}
