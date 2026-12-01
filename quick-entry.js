@@ -23,6 +23,11 @@ let searchQuery = "";
 let recentCats = [];
 let lastCatAccMap = {};
 
+// MOZE 風格日期檢視狀態
+let ledgerViewMode = "day"; // "day" | "month"
+let calendarExpanded = false; // false = 顯示所選日期所屬週列, true = 展開整月曆
+let selectedIsoDay = formatIsoDate(new Date());
+
 const DEFAULT_PRESETS = [
   { label: "早餐 55", type: "支出", amount: 55, mainCat: "飲食", subCat: "早餐", account: "現金", name: "早餐" },
   { label: "午餐 120", type: "支出", amount: 120, mainCat: "飲食", subCat: "午餐", account: "現金", name: "午餐" },
@@ -46,6 +51,13 @@ function formatIsoDate(d = new Date()) {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
+}
+
+function normalizeIsoDate(dateStr) {
+  if (!dateStr) return "";
+  const parts = String(dateStr).replace(/\//g, "-").split("-");
+  if (parts.length !== 3) return String(dateStr);
+  return `${parts[0]}-${parts[1].padStart(2, "0")}-${parts[2].padStart(2, "0")}`;
 }
 
 function detectCurrencyByAccount(accName = "") {
@@ -152,6 +164,22 @@ function injectEnhancedStyles() {
     }
     .qe-fan-node.is-more { background: var(--soft-dark-accent); }
 
+    .cal-day-btn {
+      position: relative;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      height: 34px; border-radius: 10px; font-weight: 700; color: var(--ink);
+    }
+    .cal-day-btn.other-month { color: var(--ink-4); opacity: 0.55; }
+    .cal-day-btn.selected {
+      background: var(--btn-pri-bg); color: #ffffff !important; opacity: 1;
+      box-shadow: 0 2px 8px rgba(37,99,94,.25);
+    }
+    .cal-day-dot {
+      width: 4px; height: 4px; border-radius: 999px;
+      background: var(--accent); margin-top: 1px;
+    }
+    .cal-day-btn.selected .cal-day-dot { background: #ffffff; }
+
     .qe-sheet {
       background-color: var(--glass-strong);
       -webkit-backdrop-filter: blur(36px) saturate(180%); backdrop-filter: blur(36px) saturate(180%);
@@ -179,17 +207,11 @@ function injectEnhancedStyles() {
       font-weight: 800; font-size: 17px; min-height: 46px;
     }
 
-    .date-group-header {
-      position: sticky; top: 56px; z-index: 15;
-      background-color: var(--header-bg);
-      -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
-    }
-
-    .swipe-row-wrap { position: relative; overflow: hidden; border-radius: 16px; }
+    .swipe-row-wrap { position: relative; overflow: hidden; border-radius: 14px; }
     .swipe-action-bg {
       position: absolute; inset: 0; z-index: 1;
       display: flex; align-items: center; justify-content: space-between;
-      padding: 0 16px; font-size: 13px; font-weight: 800;
+      padding: 0 14px; font-size: 13px; font-weight: 800;
       opacity: 0; transition: opacity .15s ease;
       background: linear-gradient(90deg, rgba(56,189,248,.18), rgba(251,113,133,.20));
     }
@@ -197,7 +219,7 @@ function injectEnhancedStyles() {
     .swipe-row-content {
       position: relative; z-index: 2;
       background-color: var(--glass-flat); border: 1px solid var(--line);
-      border-radius: 16px; transition: transform .18s ease; touch-action: pan-y;
+      border-radius: 14px; transition: transform .18s ease; touch-action: pan-y;
     }
   `;
   document.head.appendChild(style);
@@ -277,6 +299,111 @@ function computeLiveAccountBalances(state, mIdx, monthStr) {
   return baseMap;
 }
 
+// 取得目前選擇月份對應的西元年月（例如 2026-11）
+function getActiveYearMonth(monthStr, monthAll) {
+  const parts = String(monthStr || "").split("/");
+  if (parts.length === 2) {
+    let y = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10);
+    if (!isNaN(y) && !isNaN(m)) {
+      if (y < 1911) y += 1911;
+      return { year: y, month: m, prefix: `${y}-${String(m).padStart(2, "0")}` };
+    }
+  }
+  const sample = monthAll.find(t => t.date);
+  if (sample) {
+    const iso = normalizeIsoDate(sample.date);
+    const [y, m] = iso.split("-").map(Number);
+    if (y && m) return { year: y, month: m, prefix: `${y}-${String(m).padStart(2, "0")}` };
+  }
+  const now = new Date();
+  return { year: now.getFullYear(), month: now.getMonth() + 1, prefix: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}` };
+}
+
+function renderMozeCalendar(ymObj, monthAll) {
+  const gridEl = document.getElementById("moze-calendar-grid");
+  const titleEl = document.getElementById("txt-selected-day-title");
+  const chevEl = document.getElementById("ico-cal-chevron");
+  if (!gridEl || !titleEl) return;
+
+  // 若目前選定的日期不在當前月份，自動對齊該月有資料的最新一天或當月 1 號
+  if (!selectedIsoDay.startsWith(ymObj.prefix)) {
+    const matchTx = monthAll.find(t => normalizeIsoDate(t.date).startsWith(ymObj.prefix));
+    selectedIsoDay = matchTx ? normalizeIsoDate(matchTx.date) : `${ymObj.prefix}-01`;
+  }
+
+  titleEl.textContent = ledgerViewMode === "month" ? `${ymObj.prefix}（整月）` : selectedIsoDay;
+  if (chevEl) chevEl.style.transform = calendarExpanded ? "rotate(180deg)" : "";
+
+  const txDaySet = new Set(monthAll.map(t => normalizeIsoDate(t.date)));
+  const [selY, selM, selD] = selectedIsoDay.split("-").map(Number);
+  const selDateObj = new Date(selY || ymObj.year, (selM || ymObj.month) - 1, selD || 1);
+
+  let dayCells = [];
+  if (calendarExpanded) {
+    const firstOfMonth = new Date(ymObj.year, ymObj.month - 1, 1);
+    const lastOfMonth = new Date(ymObj.year, ymObj.month, 0);
+    const startOffset = firstOfMonth.getDay();
+    const totalDays = lastOfMonth.getDate();
+
+    for (let i = startOffset; i > 0; i--) {
+      const d = new Date(ymObj.year, ymObj.month - 1, 1 - i);
+      dayCells.push({ dateObj: d, iso: formatIsoDate(d), inMonth: false });
+    }
+    for (let day = 1; day <= totalDays; day++) {
+      const d = new Date(ymObj.year, ymObj.month - 1, day);
+      dayCells.push({ dateObj: d, iso: formatIsoDate(d), inMonth: true });
+    }
+    while (dayCells.length % 7 !== 0) {
+      const nextIdx = dayCells.length - startOffset - totalDays + 1;
+      const d = new Date(ymObj.year, ymObj.month, nextIdx);
+      dayCells.push({ dateObj: d, iso: formatIsoDate(d), inMonth: false });
+    }
+  } else {
+    const weekStart = new Date(selDateObj);
+    weekStart.setDate(selDateObj.getDate() - selDateObj.getDay());
+    for (let w = 0; w < 7; w++) {
+      const d = new Date(weekStart);
+      d.setDate(weekStart.getDate() + w);
+      dayCells.push({ dateObj: d, iso: formatIsoDate(d), inMonth: d.getMonth() + 1 === ymObj.month });
+    }
+  }
+
+  gridEl.innerHTML = dayCells.map(cell => {
+    const isSel = ledgerViewMode === "day" && cell.iso === selectedIsoDay;
+    const hasTx = txDaySet.has(cell.iso);
+    const dayNum = String(cell.dateObj.getDate()).padStart(2, "0");
+    return `
+      <button type="button" data-iso="${cell.iso}" class="cal-day-btn ${cell.inMonth ? "" : "other-month"} ${isSel ? "selected" : ""}">
+        <span>${dayNum}</span>
+        ${hasTx ? `<span class="cal-day-dot"></span>` : `<span class="w-1 h-1 mt-1 opacity-0">.</span>`}
+      </button>
+    `;
+  }).join("");
+
+  gridEl.querySelectorAll(".cal-day-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      selectedIsoDay = btn.dataset.iso;
+      ledgerViewMode = "day";
+      updateModeButtons();
+      patchLedgerAndBalances();
+    });
+  });
+}
+
+function updateModeButtons() {
+  const bDay = document.getElementById("btn-mode-day");
+  const bMonth = document.getElementById("btn-mode-month");
+  const secTitle = document.getElementById("txt-ledger-section-title");
+  if (bDay && bMonth) {
+    bDay.className = `px-2 py-1 rounded-lg text-[11px] font-bold ${ledgerViewMode === "day" ? "btn-primary" : "btn-secondary"}`;
+    bMonth.className = `px-2 py-1 rounded-lg text-[11px] font-bold ${ledgerViewMode === "month" ? "btn-primary" : "btn-secondary"}`;
+  }
+  if (secTitle) {
+    secTitle.textContent = ledgerViewMode === "day" ? `${selectedIsoDay} 當日明細` : "整月交易明細";
+  }
+}
+
 function patchLedgerAndBalances() {
   const state = window.__FINANCE_APP__?.getState?.();
   const selMonth = document.getElementById("select-month");
@@ -291,9 +418,10 @@ function patchLedgerAndBalances() {
     .slice()
     .sort((a, b) => txToTimestamp(b) - txToTimestamp(a));
 
-  const kw = searchQuery.trim().toLowerCase();
   const monthAll = sourceList.filter(tx => !targetYm || parseYmKeyFromDateStr(tx.date) === targetYm);
+  const ymObj = getActiveYearMonth(monthStr, monthAll);
 
+  // 頂部固定總欄顯示本月總支出 / 收入 / 結餘
   let expSum = 0, incSum = 0;
   monthAll.forEach(tx => {
     const amt = Math.abs(Number(tx.amount || 0));
@@ -311,7 +439,12 @@ function patchLedgerAndBalances() {
     netEl.textContent = `${net >= 0 ? "+" : ""}NT$ ${net.toLocaleString()}`;
   }
 
+  renderMozeCalendar(ymObj, monthAll);
+  updateModeButtons();
+
+  const kw = searchQuery.trim().toLowerCase();
   const filtered = monthAll.filter(tx => {
+    if (ledgerViewMode === "day" && normalizeIsoDate(tx.date) !== selectedIsoDay) return false;
     if (activeTypeFilter !== "ALL" && tx.type !== activeTypeFilter) return false;
     if (!kw) return true;
     const hay = `${tx.name || ""} ${tx.mainCat || ""} ${tx.subCat || ""} ${tx.merchant || ""} ${tx.account || ""} ${tx.tags || ""}`.toLowerCase();
@@ -325,11 +458,11 @@ function patchLedgerAndBalances() {
   if (listEl) {
     listEl.innerHTML = "";
     if (!filtered.length) {
-      listEl.innerHTML = `<div class="glass-card text-sm text-slate-400 py-8 text-center">本月尚無符合條件的記帳紀錄<br><span class="text-xs">點選底部中央「＋」立即記一筆</span></div>`;
+      listEl.innerHTML = `<div class="glass-card text-sm text-slate-400 py-6 text-center">${ledgerViewMode === "day" ? `${esc(selectedIsoDay)} 尚無記帳紀錄` : "本月尚無符合條件的記帳紀錄"}<br><span class="text-xs">點選底部中央「＋」記一筆，或切至「整月」檢視</span></div>`;
     } else {
       const groups = new Map();
       filtered.forEach(tx => {
-        const dKey = String(tx.date || "未指定日期").replace(/\//g, "-");
+        const dKey = normalizeIsoDate(tx.date) || "未指定日期";
         if (!groups.has(dKey)) groups.set(dKey, []);
         groups.get(dKey).push(tx);
       });
@@ -341,12 +474,14 @@ function patchLedgerAndBalances() {
         });
 
         const grpWrap = document.createElement("div");
-        grpWrap.className = "space-y-1.5";
-        grpWrap.innerHTML = `
-          <div class="date-group-header flex justify-between items-center px-2 py-1 rounded-xl text-xs font-bold text-slate-400">
-            <span>${esc(dKey)}</span>
-            <span>日支出 NT$ ${Math.round(dayExp).toLocaleString()}</span>
-          </div>`;
+        grpWrap.className = "space-y-1";
+        if (ledgerViewMode === "month") {
+          grpWrap.innerHTML = `
+            <div class="flex justify-between items-center px-2 py-0.5 text-xs font-bold text-slate-400">
+              <span>${esc(dKey)}</span>
+              <span>日支出 NT$ ${Math.round(dayExp).toLocaleString()}</span>
+            </div>`;
+        }
 
         items.forEach(tx => {
           const isOut = (tx.type === "支出" || tx.type === "轉出" || tx.type === "應付款項");
@@ -363,15 +498,15 @@ function patchLedgerAndBalances() {
               <span class="text-cyan-400">→ 編輯</span>
               <span class="text-rose-400">刪除 ←</span>
             </div>
-            <div class="swipe-row-content p-3 flex justify-between items-center gap-2.5">
-              <div class="w-9 h-9 rounded-full flex items-center justify-center text-white font-extrabold text-sm shrink-0" style="background-color:${dotColor}">
+            <div class="swipe-row-content px-3 py-2 flex justify-between items-center gap-2.5">
+              <div class="w-8 h-8 rounded-full flex items-center justify-center text-white font-extrabold text-xs shrink-0" style="background-color:${dotColor}">
                 ${esc(initialChar)}
               </div>
               <div class="min-w-0 flex-1">
-                <div class="text-[15px] font-bold truncate">${esc(tx.name || tx.subCat || tx.mainCat || tx.type)}</div>
-                <div class="text-xs text-slate-400 truncate mt-0.5">${esc(tx.mainCat || "")}${tx.subCat ? " · " + esc(tx.subCat) : ""} · ${esc(tx.account || "")}${tx.toAccount ? " → " + esc(tx.toAccount) : ""}${tx.project ? " · #" + esc(tx.project) : ""}</div>
+                <div class="text-sm font-bold truncate leading-snug">${esc(tx.name || tx.subCat || tx.mainCat || tx.type)}</div>
+                <div class="text-xs text-slate-400 truncate leading-tight mt-0.5">${esc(tx.mainCat || "")}${tx.subCat ? " · " + esc(tx.subCat) : ""} · ${esc(tx.account || "")}${tx.toAccount ? " → " + esc(tx.toAccount) : ""}${tx.project ? " · #" + esc(tx.project) : ""}</div>
               </div>
-              <div class="text-[15px] font-extrabold whitespace-nowrap shrink-0 ${colorCls}">${sign}${esc(tx.currency || "TWD")} ${Math.abs(Number(tx.amount || 0)).toLocaleString()}</div>
+              <div class="text-sm font-extrabold whitespace-nowrap shrink-0 ${colorCls}">${sign}${esc(tx.currency || "TWD")} ${Math.abs(Number(tx.amount || 0)).toLocaleString()}</div>
             </div>`;
 
           const content = wrap.querySelector(".swipe-row-content");
@@ -425,6 +560,7 @@ function patchLedgerAndBalances() {
     }
   }
 
+  // 帳戶即時餘額計算
   const liveMap = computeLiveAccountBalances(state, mIdx, monthStr);
   const fxRates = state.forexRates || { JPY: 0.21, KRW: 0.024, USD: 32.2 };
   const getFx = (name = "") => {
@@ -475,13 +611,13 @@ function patchLedgerAndBalances() {
 
     for (const [cName, items] of Object.entries(cats)) {
       const card = document.createElement("div");
-      card.className = "glass-card p-3.5 space-y-1.5 text-sm";
+      card.className = "glass-card p-3 space-y-1 text-sm";
       const sub = items.reduce((sum, x) => sum + x.twdVal, 0);
-      card.innerHTML = `<div class="flex justify-between text-xs text-slate-400 font-bold mb-1"><span>${esc(cName)}</span><span>NT$ ${Math.round(sub).toLocaleString()}</span></div>`;
+      card.innerHTML = `<div class="flex justify-between text-xs text-slate-400 font-bold mb-0.5"><span>${esc(cName)}</span><span>NT$ ${Math.round(sub).toLocaleString()}</span></div>`;
       items.forEach(it => {
         card.innerHTML += `
-          <div class="flex justify-between items-center py-1.5 border-b last:border-0">
-            <div class="flex items-center gap-1.5"><span class="text-[15px] font-medium">${esc(it.name)}</span><span class="cur-chip cur-${it.fx.cur}">${it.fx.cur}</span></div>
+          <div class="flex justify-between items-center py-1 border-b last:border-0">
+            <div class="flex items-center gap-1.5"><span class="text-sm font-medium">${esc(it.name)}</span><span class="cur-chip cur-${it.fx.cur}">${it.fx.cur}</span></div>
             <div class="font-bold whitespace-nowrap ${it.val < 0 ? "text-rose-400" : ""}">${it.fx.sym} ${Math.round(it.val).toLocaleString()}</div>
           </div>`;
       });
@@ -506,7 +642,7 @@ function patchLedgerAndBalances() {
       const cDue = Math.abs(Number(liveMap[m.cardName] || 0));
       const need = Math.max(0, cDue - bBal);
       gapEl.innerHTML += `
-        <div class="p-3 rounded-2xl border ${need > 0 ? "bg-rose-500/10 border-rose-500/30" : "bg-slate-800/40"} text-xs space-y-1">
+        <div class="p-2.5 rounded-xl border ${need > 0 ? "bg-rose-500/10 border-rose-500/30" : "bg-slate-800/40"} text-xs space-y-1">
           <div class="flex justify-between font-bold text-sm"><span>${esc(m.cardName)}</span><span class="${need > 0 ? "text-rose-400" : "text-emerald-400"}">${need > 0 ? "需補 NT$ " + Math.round(need).toLocaleString() : "餘額充足"}</span></div>
           <div class="flex justify-between text-slate-400"><span>扣款戶：${esc(m.bankName)} ($${Math.round(bBal).toLocaleString()})</span><span>應繳：$${Math.round(cDue).toLocaleString()}</span></div>
         </div>`;
@@ -705,6 +841,26 @@ function closeFanMenu() {
 function buildQuickEntryUI() {
   if (document.getElementById("qe-modal")) return;
 
+  // MOZE 日曆展開 / 單日整月切換 / 今天按鈕
+  document.getElementById("btn-toggle-calendar")?.addEventListener("click", () => {
+    calendarExpanded = !calendarExpanded;
+    patchLedgerAndBalances();
+    if (window.lucide) window.lucide.createIcons();
+  });
+  document.getElementById("btn-mode-day")?.addEventListener("click", () => {
+    ledgerViewMode = "day";
+    patchLedgerAndBalances();
+  });
+  document.getElementById("btn-mode-month")?.addEventListener("click", () => {
+    ledgerViewMode = "month";
+    patchLedgerAndBalances();
+  });
+  document.getElementById("btn-jump-today")?.addEventListener("click", () => {
+    selectedIsoDay = formatIsoDate(new Date());
+    ledgerViewMode = "day";
+    patchLedgerAndBalances();
+  });
+
   document.getElementById("inp-tx-search")?.addEventListener("input", (e) => {
     searchQuery = e.target.value || "";
     patchLedgerAndBalances();
@@ -775,7 +931,6 @@ function buildQuickEntryUI() {
 
       <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5" id="qe-presets-bar"></div>
 
-      <!-- 金額與名稱顯示區 -->
       <div class="p-3 rounded-2xl bg-slate-800/40 border flex items-center justify-between gap-2 min-w-0">
         <div class="min-w-0 flex-1">
           <div class="text-xs font-bold text-cyan-400 truncate" id="qe-sel-summary">支出 · 飲食 · 午餐</div>
@@ -787,31 +942,26 @@ function buildQuickEntryUI() {
         </div>
       </div>
 
-      <!-- 第 1 行：帳戶選擇 -->
       <div class="min-w-0">
         <select id="qe-acc-sel" aria-label="選擇帳戶" class="w-full p-2 font-bold"></select>
       </div>
 
-      <!-- 轉帳專用：轉入帳戶 -->
       <div id="qe-xfer-to-wrap" class="hidden min-w-0">
         <span class="text-xs text-cyan-400 font-bold">轉入帳戶</span>
         <select id="qe-to-acc-sel" aria-label="轉入帳戶" class="w-full p-2 mt-1 font-bold"></select>
       </div>
 
-      <!-- 第 2 行：今天 / 昨天 / 自訂日期（獨立一行，不超出邊界） -->
       <div class="flex items-center gap-1.5 min-w-0 max-w-full">
         <button type="button" id="qe-date-today" class="px-2.5 py-1.5 rounded-xl btn-primary text-xs font-bold shrink-0">今天</button>
         <button type="button" id="qe-date-yest" class="px-2.5 py-1.5 rounded-xl btn-secondary text-xs font-bold shrink-0">昨天</button>
         <input type="date" id="qe-date-inp" aria-label="選擇日期" class="qe-date-input">
       </div>
 
-      <!-- 橫向捲動主類別與子類別 Chips（直接在主畫面點選，不用另外翻頁） -->
       <div class="space-y-1.5 min-w-0">
         <div id="qe-main-chips" class="flex items-center gap-1.5 overflow-x-auto pb-0.5"></div>
         <div id="qe-sub-chips" class="flex items-center gap-1.5 overflow-x-auto pb-0.5"></div>
       </div>
 
-      <!-- 可選展開：專案、手續費、標籤、存為常用組合 -->
       <div id="qe-advanced-panel" class="hidden p-3 rounded-2xl bg-slate-800/40 border space-y-2">
         <div class="grid grid-cols-2 gap-2">
           <div><span class="text-slate-400">專案</span><select id="qe-proj-sel" aria-label="專案" class="w-full p-2 mt-1"></select></div>
@@ -821,7 +971,6 @@ function buildQuickEntryUI() {
         <button id="qe-save-combo-btn" class="w-full py-2 rounded-xl btn-secondary font-semibold">存為雲端常用組合</button>
       </div>
 
-      <!-- 底部拇指區：計算機鍵盤 -->
       <div class="grid grid-cols-4 gap-1.5 pt-0.5">
         ${["7","8","9","⌫","4","5","6","×","1","2","3","÷","C","0","+","-"].map(k => `
           <button type="button" data-key="${k}" class="qe-key-btn rounded-2xl">${esc(k)}</button>
@@ -913,12 +1062,12 @@ function handleCalcKey(k) {
 }
 
 function normalizeDateForInput(dateStr) {
-  if (!dateStr) return formatIsoDate(new Date());
+  if (!dateStr) return selectedIsoDay || formatIsoDate(new Date());
   const parts = String(dateStr).replace(/\//g, "-").split("-");
   if (parts.length === 3) {
     return `${parts[0]}-${parts[1].padStart(2, "0")}-${parts[2].padStart(2, "0")}`;
   }
-  return formatIsoDate(new Date());
+  return selectedIsoDay || formatIsoDate(new Date());
 }
 
 function openQuickSheet(editTx, presetSeed) {
@@ -1097,6 +1246,8 @@ async function commitQuickTx(keepOpen) {
   const feeVal = parseFloat(document.getElementById("qe-fee-inp").value) || 0;
   const pickedDate = document.getElementById("qe-date-inp").value || formatIsoDate(now);
 
+  selectedIsoDay = pickedDate;
+  ledgerViewMode = "day";
   lastCatAccMap[`${selectedMainCat}::${selectedSubCat}`] = acc;
   recentCats = [selectedMainCat, ...recentCats.filter(c => c !== selectedMainCat)].slice(0, 8);
   saveLocalMeta();
