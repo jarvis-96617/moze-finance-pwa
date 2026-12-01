@@ -164,6 +164,35 @@ function injectEnhancedStyles() {
     }
     .qe-fan-node.is-more { background: var(--soft-dark-accent); }
 
+    #qe-center-fan-btn { touch-action: none; -webkit-user-select: none; user-select: none; }
+    #qe-fan-layer.open .qe-fan-node.qe-sub {
+      opacity: 0; pointer-events: none;
+      transform: translate(calc(-50% + var(--fx) * .55), calc(-50% + var(--fy) * .55)) scale(.6);
+    }
+    #qe-fan-layer.open .qe-fan-node.qe-sub.in {
+      opacity: 1; pointer-events: auto;
+      transform: translate(calc(-50% + var(--fx)), calc(-50% + var(--fy))) scale(1);
+    }
+    #qe-fan-layer.open .qe-fan-node.is-hot,
+    #qe-fan-layer.open .qe-fan-node.qe-sub.in.is-hot {
+      transform: translate(calc(-50% + var(--fx)), calc(-50% + var(--fy))) scale(1.16);
+      z-index: 2;
+    }
+    .qe-fan-node.is-hot {
+      background: var(--cc, #0d8a80); color: #fff; border-color: transparent;
+      box-shadow: 0 12px 26px -6px var(--cc, rgba(14, 116, 144, .6));
+    }
+    .qe-fan-node.is-parent { box-shadow: 0 0 0 2px var(--cc, #0d8a80), 0 10px 24px -8px rgba(15, 23, 42, .35); }
+    #qe-fan-hint {
+      position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 410px);
+      transform: translateX(-50%); z-index: 43; pointer-events: none;
+      padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap;
+      color: var(--ink); background: var(--glass-strong); border: 1px solid var(--card-border);
+      box-shadow: 0 8px 22px -8px rgba(15, 23, 42, .35);
+      opacity: 0; transition: opacity .15s ease;
+    }
+    #qe-fan-hint.show { opacity: 1; }
+
     .cal-day-btn {
       position: relative;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -789,10 +818,173 @@ function getTopFanItems() {
     label: m,
     type: "支出",
     mainCat: m,
-    subCat: (state.categories[m]?.[0]) || "一般"
+    subCat: (state.categories[m]?.[0]) || "一般",
+    subs: [...(state.categories[m] || [])]
   }));
   top5.push({ label: "更多", type: "支出", mainCat: ordered[0] || "飲食", subCat: "午餐", isMore: true });
   return top5;
+}
+
+// ===== 扇形記帳（多層）：按住 ＋ → 滑到主類別 → 滑到子類別 → 放開記帳 =====
+// 也支援「點選」：點主類別展開子類別，再點一次主類別 = 用預設子類別
+let fanDrag = null;     // { sx, sy, moved, long }
+let fanExpanded = null; // 已展開子類別的主類別節點
+let fanHotMain = null;  // 手指目前所在的主類別節點
+let fanHotSub = null;   // 手指目前所在的子類別節點
+const FAN_RING_R = [196, 258, 320];
+const FAN_NODE_W = 84, FAN_NODE_H = 40;
+
+// 在多圈弧線上自動挑「不重疊、不出界」的位置，優先靠近父類別方向
+function fanSubLayout(count, parentDeg, vw) {
+  const maxHalf = vw / 2 - 46;
+  const mains = [];
+  for (let i = 0; i < 6; i++) {
+    const rad = ((-150 + (120 * i) / 5) * Math.PI) / 180;
+    mains.push({ fx: Math.cos(rad) * 108, fy: Math.sin(rad) * 108 });
+  }
+  const cands = [];
+  FAN_RING_R.forEach((r, ri) => {
+    for (let deg = -165; deg <= -15; deg += 3) {
+      const rad = (deg * Math.PI) / 180;
+      const fx = Math.cos(rad) * r, fy = Math.sin(rad) * r;
+      if (Math.abs(fx) > maxHalf) continue;
+      cands.push({ ri, deg, fx, fy, score: Math.abs(deg - parentDeg) + ri * 45 });
+    }
+  });
+  cands.sort((x, y) => x.score - y.score);
+  const hit = (a, b) => Math.abs(a.fx - b.fx) < FAN_NODE_W && Math.abs(a.fy - b.fy) < FAN_NODE_H;
+  const chosen = [];
+  for (const c of cands) {
+    if (chosen.length >= count) break;
+    if (mains.some(m => hit(c, m))) continue;
+    if (chosen.some(o => hit(c, o))) continue;
+    chosen.push(c);
+  }
+  // 由內圈到外圈、由左到右，對應子類別順序
+  chosen.sort((x, y) => x.ri - y.ri || x.deg - y.deg);
+  return chosen.map((c, i) => ({ i, fx: c.fx, fy: c.fy }));
+}
+
+function fanTick() {
+  try { if (navigator.vibrate) navigator.vibrate(6); } catch (e) {}
+}
+
+function updateFanHint() {
+  const hint = document.getElementById("qe-fan-hint");
+  if (!hint) return;
+  let t = "";
+  if (fanHotSub && fanExpanded) {
+    t = `${fanExpanded._item.mainCat} › ${fanHotSub._sub} · 放開記帳`;
+  } else if (fanHotMain) {
+    const it = fanHotMain._item;
+    t = it.isMore ? "放開 → 更多類別"
+      : (it.subs && it.subs.length ? `${it.mainCat} · 滑向子類別，或放開直接記帳` : `${it.mainCat} · 放開記帳`);
+  } else if (fanExpanded) {
+    t = `選子類別，或再點一次「${fanExpanded._item.mainCat}」直接記帳`;
+  }
+  hint.textContent = t;
+  hint.classList.toggle("show", !!t);
+}
+
+function setFanHot(mainNode, subNode) {
+  if (fanHotMain && fanHotMain !== mainNode) fanHotMain.classList.remove("is-hot");
+  if (fanHotSub && fanHotSub !== subNode) fanHotSub.classList.remove("is-hot");
+  fanHotMain = mainNode || null;
+  fanHotSub = subNode || null;
+  if (fanHotMain) fanHotMain.classList.toggle("is-hot", !fanHotSub);
+  if (fanHotSub) fanHotSub.classList.add("is-hot");
+  updateFanHint();
+}
+
+function collapseFanSubs() {
+  const layer = document.getElementById("qe-fan-layer");
+  if (layer) layer.querySelectorAll(".qe-sub").forEach(n => n.remove());
+  if (fanExpanded) fanExpanded.classList.remove("is-parent");
+  fanExpanded = null;
+  fanHotSub = null;
+}
+
+function fanCommit(item, sub) {
+  closeFanMenu();
+  const seed = item.isMore ? item : { ...item, subCat: sub || item.subCat };
+  openQuickSheet(null, seed);
+}
+
+function expandFanSubs(node) {
+  collapseFanSubs();
+  const layer = document.getElementById("qe-fan-layer");
+  const it = node && node._item;
+  if (!layer || !it || it.isMore || !it.subs || !it.subs.length) { updateFanHint(); return; }
+  fanExpanded = node;
+  node.classList.add("is-parent");
+  fanSubLayout(it.subs.length, node._deg, window.innerWidth).forEach(p => {
+    const sub = it.subs[p.i];
+    const n = document.createElement("button");
+    n.type = "button";
+    n.className = "qe-fan-node qe-sub";
+    n._sub = sub;
+    n.textContent = sub;
+    n.style.setProperty("--fx", `${p.fx.toFixed(1)}px`);
+    n.style.setProperty("--fy", `${p.fy.toFixed(1)}px`);
+    n.style.setProperty("--cc", CAT_COLORS[it.mainCat] || "#0d8a80");
+    n.addEventListener("click", (e) => { e.stopPropagation(); fanCommit(it, sub); });
+    layer.appendChild(n);
+    void n.offsetWidth;
+  });
+  requestAnimationFrame(() => layer.querySelectorAll(".qe-sub").forEach(n => n.classList.add("in")));
+  updateFanHint();
+}
+
+function fanHit(selector, x, y) {
+  const layer = document.getElementById("qe-fan-layer");
+  if (!layer) return null;
+  let best = null, bestD = Infinity;
+  layer.querySelectorAll(selector).forEach(n => {
+    const r = n.getBoundingClientRect();
+    const d = Math.hypot(
+      (x - (r.left + r.width / 2)) / (r.width / 2 + 16),
+      (y - (r.top + r.height / 2)) / (r.height / 2 + 16)
+    );
+    if (d <= 1 && d < bestD) { best = n; bestD = d; }
+  });
+  return best;
+}
+
+function fanDragMove(e) {
+  const d = fanDrag;
+  if (!d || !d.long || !fanOpen) return;
+  const x = e.clientX, y = e.clientY;
+  if (!d.moved && Math.hypot(x - d.sx, y - d.sy) > 14) d.moved = true;
+  if (!d.moved) return;
+
+  const sub = fanExpanded ? fanHit(".qe-sub.in", x, y) : null;
+  if (sub) {
+    if (sub !== fanHotSub) fanTick();
+    setFanHot(fanExpanded, sub);
+    return;
+  }
+  const main = fanHit(".qe-main", x, y);
+  if (main) {
+    if (main !== fanExpanded) { expandFanSubs(main); }
+    if (main !== fanHotMain || fanHotSub) fanTick();
+    setFanHot(main, null);
+    return;
+  }
+  const btn = document.getElementById("qe-center-fan-btn");
+  if (btn) {
+    const br = btn.getBoundingClientRect();
+    if (Math.hypot(x - (br.left + br.width / 2), y - (br.top + br.height / 2)) < 44) collapseFanSubs();
+  }
+  setFanHot(null, null);
+}
+
+function fanDragRelease() {
+  const d = fanDrag;
+  fanDrag = null;
+  if (!d || !d.long || !fanOpen) return;
+  if (fanHotSub && fanExpanded) { fanCommit(fanExpanded._item, fanHotSub._sub); return; }
+  if (fanHotMain) { fanCommit(fanHotMain._item); return; }
+  if (d.moved) closeFanMenu(); // 滑到空白處放開 = 取消
 }
 
 function openFanMenu() {
@@ -805,6 +997,7 @@ function openFanMenu() {
   const radius = 108;
   const startDeg = -150, endDeg = -30;
   fanLayer.innerHTML = "";
+  fanExpanded = null; fanHotMain = null; fanHotSub = null;
 
   items.forEach((it, i) => {
     const deg = startDeg + ((endDeg - startDeg) * i) / (items.length - 1);
@@ -813,14 +1006,17 @@ function openFanMenu() {
     const fy = Math.sin(rad) * radius;
     const node = document.createElement("button");
     node.type = "button";
-    node.className = `qe-fan-node ${it.isMore ? "is-more" : ""}`;
+    node.className = `qe-fan-node qe-main ${it.isMore ? "is-more" : ""}`;
+    node._item = it;
+    node._deg = deg;
     node.style.setProperty("--fx", `${fx.toFixed(1)}px`);
     node.style.setProperty("--fy", `${fy.toFixed(1)}px`);
+    if (!it.isMore) node.style.setProperty("--cc", CAT_COLORS[it.mainCat] || "#0d8a80");
     node.textContent = it.label;
     node.addEventListener("click", (e) => {
       e.stopPropagation();
-      closeFanMenu();
-      openQuickSheet(null, it);
+      if (it.isMore || !it.subs.length || fanExpanded === node) { fanCommit(it); return; }
+      expandFanSubs(node);
     });
     fanLayer.appendChild(node);
   });
@@ -829,13 +1025,17 @@ function openFanMenu() {
   btn?.classList.add("active");
   backdrop.classList.add("open");
   fanLayer.classList.add("open");
+  updateFanHint();
 }
 
 function closeFanMenu() {
   fanOpen = false;
+  collapseFanSubs();
+  fanHotMain = null; fanHotSub = null;
   document.getElementById("qe-center-fan-btn")?.classList.remove("active");
   document.getElementById("qe-fan-backdrop")?.classList.remove("open");
   document.getElementById("qe-fan-layer")?.classList.remove("open");
+  document.getElementById("qe-fan-hint")?.classList.remove("show");
 }
 
 function buildQuickEntryUI() {
@@ -881,22 +1081,32 @@ function buildQuickEntryUI() {
   const centerBtn = document.getElementById("qe-center-fan-btn");
   if (centerBtn) {
     let pressTimer = null;
-    let longTriggered = false;
-    centerBtn.addEventListener("pointerdown", () => {
-      longTriggered = false;
+    centerBtn.addEventListener("pointerdown", (e) => {
+      fanDrag = { sx: e.clientX, sy: e.clientY, moved: false, long: false };
+      try { centerBtn.setPointerCapture(e.pointerId); } catch (err) {}
+      clearTimeout(pressTimer);
       pressTimer = setTimeout(() => {
-        longTriggered = true;
+        if (!fanDrag) return;
+        fanDrag.long = true;
         openFanMenu();
+        fanTick();
       }, 360);
     });
+    centerBtn.addEventListener("pointermove", fanDragMove);
     centerBtn.addEventListener("pointerup", () => {
       clearTimeout(pressTimer);
-      if (!longTriggered) {
-        if (fanOpen) closeFanMenu();
-        else openQuickSheet(null, getSmartMealSeed());
-      }
+      const d = fanDrag;
+      if (d && d.long) { fanDragRelease(); return; }
+      fanDrag = null;
+      if (fanOpen) closeFanMenu();
+      else openQuickSheet(null, getSmartMealSeed());
     });
-    centerBtn.addEventListener("pointercancel", () => clearTimeout(pressTimer));
+    centerBtn.addEventListener("pointercancel", () => {
+      clearTimeout(pressTimer);
+      if (fanDrag && fanDrag.long && fanDrag.moved) closeFanMenu();
+      fanDrag = null;
+    });
+    centerBtn.addEventListener("contextmenu", (e) => e.preventDefault());
   }
 
   const backdrop = document.createElement("div");
@@ -907,6 +1117,10 @@ function buildQuickEntryUI() {
   const fanLayer = document.createElement("div");
   fanLayer.id = "qe-fan-layer";
   document.body.appendChild(fanLayer);
+
+  const fanHint = document.createElement("div");
+  fanHint.id = "qe-fan-hint";
+  document.body.appendChild(fanHint);
 
   const sheet = document.createElement("div");
   sheet.id = "qe-modal";
