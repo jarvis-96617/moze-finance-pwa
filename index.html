@@ -256,23 +256,92 @@
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=1">
+  <link rel="stylesheet" href="modern-theme.css?v=2">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
-  <!-- 1. 全螢幕 Google 登入畫面 -->
-  <div id="auth-screen" class="fixed inset-0 z-50 flex flex-col items-center justify-center p-6">
-    <div class="auth-panel max-w-sm w-full p-8 rounded-3xl text-center space-y-6">
-      <img src="icon-192x192.png" alt="財務與記帳管家" class="w-24 h-24 mx-auto rounded-[26px] shadow-lg">
+  <!-- 0. 開機載入動畫（進度條） -->
+  <style>
+    #boot-loader{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;
+      background:radial-gradient(60% 45% at 15% 10%,rgba(45,212,191,.28),transparent 70%),radial-gradient(55% 45% at 90% 85%,rgba(99,102,241,.30),transparent 70%),#0a0f1a;
+      transition:opacity .35s ease;color:#f8fafc}
+    #boot-loader.hide{opacity:0;pointer-events:none}
+    #boot-loader .boot-inner{width:min(280px,72vw);text-align:center}
+    #boot-loader .boot-logo{width:84px;height:84px;border-radius:24px;margin:0 auto 14px;box-shadow:0 14px 40px -10px rgba(0,0,0,.6)}
+    #boot-loader .boot-title{font-weight:800;font-size:18px;letter-spacing:-.02em;margin-bottom:18px}
+    #boot-loader .boot-track{height:6px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden}
+    #boot-bar{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#2dd4bf,#38bdf8,#818cf8);transition:width .12s linear}
+    #boot-text{margin-top:12px;font-size:12px;color:#cbd5e1;min-height:16px}
+    @media (prefers-reduced-motion:reduce){#boot-loader,#boot-bar{transition:none}}
+  </style>
+  <div id="boot-loader" role="status" aria-live="polite">
+    <div class="boot-inner">
+      <img src="icon-192x192.png" class="boot-logo" alt="">
+      <div class="boot-title">財務與記帳管家</div>
+      <div class="boot-track"><div id="boot-bar"></div></div>
+      <div id="boot-text">正在準備…</div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var bar = document.getElementById("boot-bar"), txt = document.getElementById("boot-text"), box = document.getElementById("boot-loader");
+      var p = 0, t0 = Date.now(), done = false, timer;
+      function finish() {
+        if (done) return; done = true; clearInterval(timer);
+        // 至少顯示 350ms，避免一閃而過
+        var wait = Math.max(0, 350 - (Date.now() - t0));
+        setTimeout(function () {
+          bar.style.width = "100%";
+          setTimeout(function () { box.classList.add("hide"); setTimeout(function () { box.remove(); }, 400); }, 180);
+        }, wait);
+      }
+      // 階段式進度：平滑推進到 88% 後等待（收到登入狀態回呼才衝到 100%）
+      timer = setInterval(function () {
+        var el = Date.now() - t0;
+        p += (88 - p) * 0.045;
+        bar.style.width = p.toFixed(1) + "%";
+        if (el > 3000) txt.textContent = "網路連線較慢，正在準備登入畫面…";
+        if (el > 12000) finish(); // 保底：最多 12 秒後一律進入登入畫面
+      }, 60);
+      window.__bootDone = finish;
+    })();
+  </script>
+
+  <!-- 1. 全螢幕登入畫面（Google / Apple / 電子郵件） -->
+  <div id="auth-screen" class="fixed inset-0 z-50 flex flex-col items-center justify-center p-6 overflow-y-auto">
+    <div class="auth-panel max-w-sm w-full p-7 rounded-3xl text-center space-y-4 my-auto">
+      <img src="icon-192x192.png" alt="財務與記帳管家" class="w-20 h-20 mx-auto rounded-[22px] shadow-lg">
       <div>
         <h1 class="text-2xl font-bold tracking-tight text-slate-50">財務與記帳管家</h1>
         <p class="text-sm text-slate-300 mt-1.5">以記帳為核心 · 共同帳本 · 資產總覽</p>
       </div>
-      <button id="btn-login" class="w-full py-3.5 px-4 btn-primary font-semibold rounded-2xl flex items-center justify-center gap-3">
-        <i data-lucide="lock" class="w-5 h-5"></i>
-        <span>使用 Google 帳號登入</span>
-      </button>
+
+      <div class="space-y-2.5">
+        <button id="btn-login" type="button" class="w-full py-3 px-4 btn-primary font-semibold rounded-2xl flex items-center justify-center gap-3">
+          <i data-lucide="lock" class="w-5 h-5"></i><span>使用 Google 帳號登入</span>
+        </button>
+        <button id="btn-login-apple" type="button" class="w-full py-3 px-4 font-semibold rounded-2xl flex items-center justify-center gap-3" style="background:#fff;color:#000">
+          <i data-lucide="apple" class="w-5 h-5"></i><span>使用 Apple 登入</span>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-3 text-xs text-slate-400">
+        <div class="flex-1 h-px bg-white/15"></div><span>或使用電子郵件</span><div class="flex-1 h-px bg-white/15"></div>
+      </div>
+
+      <div class="space-y-2 text-left">
+        <input type="email" id="auth-email" autocomplete="email" inputmode="email" placeholder="電子郵件" class="w-full px-3.5 py-3">
+        <input type="password" id="auth-password" autocomplete="current-password" placeholder="密碼（至少 6 碼）" class="w-full px-3.5 py-3">
+        <input type="password" id="auth-password2" autocomplete="new-password" placeholder="再輸入一次密碼" class="w-full px-3.5 py-3 hidden">
+      </div>
+      <button id="btn-login-email" type="button" class="w-full py-3 px-4 btn-secondary font-bold rounded-2xl" style="color:#f8fafc">登入</button>
+      <div class="flex items-center justify-between text-xs">
+        <button id="btn-auth-toggle" type="button" class="text-cyan-300 font-semibold">還沒有帳號？註冊</button>
+        <button id="btn-auth-reset" type="button" class="text-slate-300">忘記密碼</button>
+      </div>
+
       <div id="auth-error" class="hidden text-xs text-rose-300 bg-rose-500/15 p-3 rounded-xl border border-rose-400/30"></div>
+      <div id="auth-info" class="hidden text-xs text-emerald-300 bg-emerald-500/15 p-3 rounded-xl border border-emerald-400/30"></div>
     </div>
   </div>
 
@@ -733,7 +802,10 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-app.js";
-    import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-auth.js";
+    import {
+      getAuth, signInWithPopup, signInWithRedirect, GoogleAuthProvider, OAuthProvider, onAuthStateChanged, signOut,
+      signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail
+    } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-auth.js";
     import {
       initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
       doc, getDoc, setDoc, collection, query, where, getDocs, addDoc, onSnapshot
@@ -776,6 +848,9 @@
       localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
     });
     const provider = new GoogleAuthProvider();
+    const appleProvider = new OAuthProvider("apple.com");
+    appleProvider.addScope("email");
+    appleProvider.addScope("name");
 
     let currentUser = null;
     let userProfile = { gasUrl: "", shortcutToken: "" };
@@ -818,6 +893,39 @@
           window.dispatchEvent(new CustomEvent("finance:monthChanged"));
           renderAll();
         }
+        return true;
+      },
+      // 若資產月份清單還沒有「本月」，自動補到本月（沿用上月快照，與「新增下一個月份」邏輯相同）
+      ensureCurrentMonth: async () => {
+        const months = globalData?.assets?.months;
+        if (!Array.isArray(months) || !months.length) return false;
+        const toKey = (label) => {
+          const p = String(label).split("/");
+          let y = parseInt(p[0], 10); const m = parseInt(p[1], 10);
+          if (isNaN(y) || isNaN(m)) return null;
+          if (y < 1911) y += 1911;
+          return y * 100 + m;
+        };
+        const now = new Date();
+        const target = now.getFullYear() * 100 + (now.getMonth() + 1);
+        const lastLabel = months[months.length - 1];
+        const lastKey = toKey(lastLabel);
+        if (lastKey === null || lastKey >= target) return false;
+        const useRoc = parseInt(String(lastLabel).split("/")[0], 10) < 1911;
+        let y = Math.floor(lastKey / 100), m = lastKey % 100, guard = 0;
+        while (y * 100 + m < target && guard++ < 24) {
+          m++; if (m > 12) { m = 1; y++; }
+          const label = `${useRoc ? y - 1911 : y}/${String(m).padStart(2, "0")}`;
+          if (months.includes(label)) continue;
+          const prevIdx = months.length - 1;
+          months.push(label);
+          (globalData.assets.accounts || []).forEach(a => { a.values.push(prevIdx >= 0 ? (a.values[prevIdx] || 0) : 0); });
+          ["baseSalary", "pension", "dailyExpense", "subscription", "mortgage", "luna", "investment", "investCost"].forEach(k => {
+            if (Array.isArray(globalData.salary?.[k]) && prevIdx >= 0) globalData.salary[k].push(globalData.salary[k][prevIdx] || 0);
+          });
+        }
+        try { await saveOverviewCloud(); } catch (e) {}
+        populateMonthsDropdown();
         return true;
       },
       refreshView: () => { renderAll(); },
@@ -927,15 +1035,83 @@
       } catch (e) {}
     }
 
-    document.getElementById("btn-login").addEventListener("click", async () => {
-      try {
-        document.getElementById("auth-error").classList.add("hidden");
-        await signInWithPopup(auth, provider);
-      } catch (err) {
-        const el = document.getElementById("auth-error");
-        el.textContent = "登入失敗：" + err.message;
-        el.classList.remove("hidden");
+    // ===== 登入：Google / Apple / 電子郵件 =====
+    const $auth = (id) => document.getElementById(id);
+    function showAuthError(msg) { $auth("auth-info").classList.add("hidden"); const el = $auth("auth-error"); el.textContent = msg; el.classList.remove("hidden"); }
+    function showAuthInfo(msg) { $auth("auth-error").classList.add("hidden"); const el = $auth("auth-info"); el.textContent = msg; el.classList.remove("hidden"); }
+    function clearAuthMsg() { $auth("auth-error").classList.add("hidden"); $auth("auth-info").classList.add("hidden"); }
+    function mapAuthError(err) {
+      switch (err && err.code) {
+        case "auth/invalid-email": return "電子郵件格式不正確";
+        case "auth/missing-password": return "請輸入密碼";
+        case "auth/weak-password": return "密碼強度不足，請至少 6 碼";
+        case "auth/email-already-in-use": return "這個信箱已註冊過，請直接登入（或改用原本的登入方式）";
+        case "auth/user-not-found":
+        case "auth/wrong-password":
+        case "auth/invalid-credential":
+        case "auth/invalid-login-credentials": return "帳號或密碼錯誤";
+        case "auth/too-many-requests": return "嘗試次數過多，請稍後再試";
+        case "auth/network-request-failed": return "網路連線失敗，請檢查網路後再試";
+        case "auth/account-exists-with-different-credential": return "此信箱已用其他方式註冊，請改用原本的登入方式";
+        case "auth/operation-not-allowed": return "此登入方式尚未在 Firebase 後台啟用";
+        case "auth/popup-closed-by-user":
+        case "auth/cancelled-popup-request": return "";
+        default: return "登入失敗：" + ((err && err.message) || err);
       }
+    }
+    async function socialSignIn(prov) {
+      clearAuthMsg();
+      try {
+        await signInWithPopup(auth, prov);
+      } catch (err) {
+        if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
+          try { await signInWithRedirect(auth, prov); return; } catch (e2) { err = e2; }
+        }
+        const msg = mapAuthError(err);
+        if (msg) showAuthError(msg);
+      }
+    }
+    $auth("btn-login").addEventListener("click", () => socialSignIn(provider));
+    $auth("btn-login-apple").addEventListener("click", () => socialSignIn(appleProvider));
+
+    let authMode = "login";
+    function applyAuthMode() {
+      const reg = authMode === "register";
+      $auth("auth-password2").classList.toggle("hidden", !reg);
+      $auth("auth-password").autocomplete = reg ? "new-password" : "current-password";
+      $auth("btn-login-email").textContent = reg ? "註冊並登入" : "登入";
+      $auth("btn-auth-toggle").textContent = reg ? "已有帳號？返回登入" : "還沒有帳號？註冊";
+      clearAuthMsg();
+    }
+    $auth("btn-auth-toggle").addEventListener("click", () => { authMode = authMode === "login" ? "register" : "login"; applyAuthMode(); });
+
+    async function submitEmailAuth() {
+      clearAuthMsg();
+      const email = $auth("auth-email").value.trim();
+      const pw = $auth("auth-password").value;
+      if (!email) return showAuthError("請輸入電子郵件");
+      if (!pw) return showAuthError("請輸入密碼");
+      const btn = $auth("btn-login-email");
+      btn.disabled = true; btn.style.opacity = ".6";
+      try {
+        if (authMode === "register") {
+          if (pw !== $auth("auth-password2").value) throw { code: "", message: "兩次輸入的密碼不一致" };
+          await createUserWithEmailAndPassword(auth, email, pw);
+        } else {
+          await signInWithEmailAndPassword(auth, email, pw);
+        }
+      } catch (err) {
+        showAuthError(err && err.code ? mapAuthError(err) : (err.message || "登入失敗"));
+      } finally { btn.disabled = false; btn.style.opacity = ""; }
+    }
+    $auth("btn-login-email").addEventListener("click", submitEmailAuth);
+    ["auth-email", "auth-password", "auth-password2"].forEach(id => $auth(id).addEventListener("keydown", (e) => { if (e.key === "Enter") submitEmailAuth(); }));
+    $auth("btn-auth-reset").addEventListener("click", async () => {
+      clearAuthMsg();
+      const email = $auth("auth-email").value.trim();
+      if (!email) return showAuthError("請先在上方輸入電子郵件，再按「忘記密碼」");
+      try { await sendPasswordResetEmail(auth, email); showAuthInfo("已寄出重設密碼信，請到信箱收信"); }
+      catch (err) { showAuthError(mapAuthError(err) || "寄送失敗"); }
     });
 
     document.getElementById("btn-logout").addEventListener("click", () => {
@@ -945,6 +1121,7 @@
     });
 
     onAuthStateChanged(auth, async (user) => {
+      if (window.__bootDone) window.__bootDone(); // 收到登入狀態 → 進度條衝到 100% 並淡出
       if (user) {
         currentUser = user;
         document.getElementById("auth-screen").classList.add("hidden");
@@ -953,6 +1130,10 @@
         window.dispatchEvent(new CustomEvent("finance:ready", { detail: { user } }));
         fetchExchangeRates().then(() => renderAll());
         await loadAllCloudData();
+        // 補齊本月欄位並直接停在「今天」的記帳頁
+        try { await window.__FINANCE_APP__.ensureCurrentMonth(); } catch (e) {}
+        window.__finDataReady = true;
+        window.dispatchEvent(new CustomEvent("finance:dataReady"));
         if (new URLSearchParams(location.search).get("action") === "add") {
           document.getElementById("qe-center-fan-btn")?.click();
         }
@@ -1467,7 +1648,7 @@
     })();
   </script>
 
-  <script type="module" src="./stage3-addons.js?v=5"></script>
-  <script type="module" src="./quick-entry.js?v=7"></script>
+  <script type="module" src="./stage3-addons.js?v=6"></script>
+  <script type="module" src="./quick-entry.js?v=8"></script>
 </body>
 </html>

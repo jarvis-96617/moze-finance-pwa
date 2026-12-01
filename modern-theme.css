@@ -179,3 +179,46 @@ html body #auth-screen .auth-panel {
   :root { --glass:#fff; --nav-bg:#fff; --header-bg:#f4f5f8; }
   :root[data-theme="dark"] { --glass:#161d2e; --nav-bg:#161d2e; --header-bg:#090d16; }
 }
+
+/* ---------- 9. 分類 Chip 分色（主類別 / 子類別） ---------- */
+html body .qe-cat-chip, html body .qe-sub-chip {
+  border:1px solid transparent; transition:background-color .15s, color .15s, border-color .15s;
+}
+/* 主類別：膠囊 + 色點，柔和底色；選中時整顆實心 */
+html body .qe-cat-chip {
+  display:inline-flex; align-items:center; gap:6px;
+  color:var(--ink-2);
+  background:color-mix(in srgb, var(--cc) 14%, transparent);
+  border-color:color-mix(in srgb, var(--cc) 38%, transparent);
+}
+html body .qe-cat-dot { width:8px; height:8px; border-radius:50%; background:var(--cc); flex:none; }
+html body .qe-cat-chip.is-on {
+  color:#fff; border-color:transparent;
+  background:linear-gradient(135deg, var(--cc), color-mix(in srgb, var(--cc) 68%, #000));
+  box-shadow:0 6px 14px -6px var(--cc);
+}
+html body .qe-cat-chip.is-on .qe-cat-dot { background:#fff; }
+/* 子類別：圓角方塊（與主類別膠囊形狀不同），整排帶所屬主類別色系 */
+html body .qe-sub-row {
+  padding:6px 8px; border-radius:14px;
+  background:color-mix(in srgb, var(--cc) 8%, transparent);
+  border-left:3px solid var(--cc);
+}
+html body .qe-sub-chip {
+  color:color-mix(in srgb, var(--cc) 70%, var(--ink));
+  background:color-mix(in srgb, var(--cc) 12%, transparent);
+  border-color:color-mix(in srgb, var(--cc) 26%, transparent);
+}
+html body .qe-sub-chip.alt { background:color-mix(in srgb, var(--cc) 20%, transparent); }
+html body .qe-sub-chip.is-on {
+  color:#fff; border-color:transparent;
+  background:color-mix(in srgb, var(--cc) 82%, #fff);
+}
+@supports not (background: color-mix(in srgb, red, blue)) {
+  html body .qe-cat-chip, html body .qe-sub-chip { color:var(--cc); border-color:var(--cc); background:transparent; }
+  html body .qe-cat-chip.is-on, html body .qe-sub-chip.is-on { background:var(--cc); color:#fff; }
+}
+
+/* 明細列照片標記 */
+html body .qe-photo-badge { display:inline-block; vertical-align:middle; font-size:12px; cursor:pointer; }
+

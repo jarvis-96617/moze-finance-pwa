@@ -116,7 +116,7 @@ function injectStage3Modals() {
 
       <div class="p-3 rounded-2xl bg-slate-800/50 border space-y-2">
         <div class="font-bold text-emerald-400">一、匯出標準 MOZE 4.0 格式 CSV</div>
-        <p class="text-slate-400">產出標準 16 欄位 UTF-8 CSV 檔案，可自行存至 Google 雲端硬碟或 iCloud 檔案。</p>
+        <p class="text-slate-400">產出標準 16 欄位 UTF-8 CSV（僅文字，不含照片），匯出時可選「存到本機」或「分享／寄信」。</p>
         <button id="btn-export-moze-csv" class="w-full py-2.5 rounded-xl btn-secondary font-bold">下載 MOZE 格式 CSV 備份</button>
       </div>
 
@@ -351,6 +351,57 @@ function openDraftEditor(draftId) {
   };
 }
 
+// 匯出 CSV（僅文字，不含照片）：讓使用者選「存到本機」或「分享／寄信」
+function openCsvExportChoice(blob, filename) {
+  document.getElementById("csv-export-choice")?.remove();
+  const markDone = () => localStorage.setItem(BACKUP_META_KEY, new Date().toISOString());
+  const downloadIt = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  };
+  const wrap = document.createElement("div");
+  wrap.id = "csv-export-choice";
+  wrap.setAttribute("role", "dialog");
+  wrap.setAttribute("aria-modal", "true");
+  wrap.className = "fixed inset-0 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4";
+  wrap.style.zIndex = "80";
+  wrap.innerHTML = `
+    <div class="modal-sheet w-full max-w-md p-4 space-y-2.5 text-sm">
+      <div class="font-bold text-base">匯出 CSV 備份</div>
+      <p class="text-xs text-slate-400">CSV 只包含文字資料，不含記帳照片（照片僅存在各自裝置本機）。</p>
+      <button id="csvx-save" class="w-full py-3 rounded-2xl btn-primary font-bold">儲存到本機（下載）</button>
+      <button id="csvx-share" class="w-full py-3 rounded-2xl btn-secondary font-bold">分享／寄信（可選 Mail、檔案、雲端硬碟）</button>
+      <button id="csvx-cancel" class="w-full py-2 text-slate-400 font-semibold">取消</button>
+    </div>`;
+  document.body.appendChild(wrap);
+  const close = () => wrap.remove();
+  wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
+  wrap.querySelector("#csvx-cancel").onclick = close;
+  wrap.querySelector("#csvx-save").onclick = () => {
+    downloadIt(); markDone(); close();
+    window.showToast("已下載 CSV 到本機");
+  };
+  wrap.querySelector("#csvx-share").onclick = async () => {
+    const file = new File([blob], filename, { type: "text/csv" });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: filename, text: "記帳備份 CSV" });
+        markDone(); close(); window.showToast("已開啟分享選單");
+      } else {
+        // 不支援檔案分享的瀏覽器：先下載，再開啟郵件 App 請使用者附上剛下載的檔案
+        downloadIt(); markDone(); close();
+        window.location.href = `mailto:?subject=${encodeURIComponent("記帳備份 " + filename)}&body=${encodeURIComponent("請附上剛下載的 CSV 檔：" + filename)}`;
+      }
+    } catch (err) {
+      if (err && err.name === "AbortError") return; // 使用者取消分享
+      window.showToast("分享失敗，請改用「儲存到本機」", true);
+    }
+  };
+}
+
 let parsedCsvRecords = [];
 function bindCsvEvents() {
   document.getElementById("btn-export-moze-csv").addEventListener("click", () => {
@@ -369,12 +420,7 @@ function bindCsvEvents() {
       rows.push(cols.join(","));
     });
     const blob = new Blob(["\uFEFF" + rows.join("\n")], { type: "text/csv;charset=utf-8;" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `MOZE_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    localStorage.setItem(BACKUP_META_KEY, new Date().toISOString());
-    window.showToast("已產出 MOZE 格式 CSV 備份");
+    openCsvExportChoice(blob, `MOZE_${new Date().toISOString().slice(0, 10)}.csv`);
   });
 
   document.getElementById("inp-moze-csv").addEventListener("change", async (e) => {
@@ -561,4 +607,4 @@ function openSettlementWizard() {
 
 function escHtml(t) {
   return String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
+}

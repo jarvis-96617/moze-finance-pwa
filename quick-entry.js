@@ -8,6 +8,94 @@ const app = getApps()[0];
 const auth = getAuth(app);
 const db = getFirestore(app);
 
+// ===== 照片：只存在這台裝置的 IndexedDB，不進 Firestore、不進 CSV =====
+const PhotoDB = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    if (!window.indexedDB) return rej(new Error("IndexedDB unavailable"));
+    const r = indexedDB.open("financePhotosV1", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("photos");
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const run = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction("photos", mode);
+      const req = fn(t.objectStore("photos"));
+      t.oncomplete = () => res(req ? req.result : undefined);
+      t.onerror = t.onabort = () => rej(t.error);
+    });
+  };
+  return {
+    put: (k, blob) => run("readwrite", st => st.put(blob, k)),
+    get: (k) => run("readonly", st => st.get(k)),
+    del: (k) => run("readwrite", st => st.delete(k))
+  };
+})();
+
+async function compressImage(file, maxDim = 1280, quality = 0.72) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const ratio = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * ratio)), h = Math.max(1, Math.round(img.naturalHeight * ratio));
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+    return await new Promise((res, rej) => canvas.toBlob(b => b ? res(b) : rej(new Error("toBlob failed")), "image/jpeg", quality));
+  } finally { URL.revokeObjectURL(url); }
+}
+
+let pendingPhotoBlob = null;
+let pendingPhotoRemoved = false;
+let pendingPhotoUrl = "";
+const photoUrlCache = new Map();
+
+function resetPhotoUI() {
+  pendingPhotoBlob = null; pendingPhotoRemoved = false;
+  if (pendingPhotoUrl) { URL.revokeObjectURL(pendingPhotoUrl); pendingPhotoUrl = ""; }
+  const prev = document.getElementById("qe-photo-preview");
+  if (prev) prev.classList.add("hidden");
+  const inp = document.getElementById("qe-photo-inp");
+  if (inp) inp.value = "";
+}
+function showPhotoPreview(blob) {
+  if (pendingPhotoUrl) URL.revokeObjectURL(pendingPhotoUrl);
+  pendingPhotoUrl = URL.createObjectURL(blob);
+  document.getElementById("qe-photo-thumb").src = pendingPhotoUrl;
+  document.getElementById("qe-photo-preview").classList.remove("hidden");
+}
+function openPhotoLightbox(url) {
+  document.getElementById("qe-lightbox")?.remove();
+  const box = document.createElement("div");
+  box.id = "qe-lightbox";
+  box.style.cssText = "position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:16px";
+  box.innerHTML = `<img src="${url}" style="max-width:100%;max-height:100%;border-radius:12px" alt="照片">`;
+  box.addEventListener("click", () => box.remove());
+  document.body.appendChild(box);
+}
+async function hydratePhotoBadge(wrap, tx) {
+  const badge = wrap.querySelector(".qe-photo-badge");
+  if (!badge) return;
+  let url = photoUrlCache.get(tx.id);
+  if (!url) {
+    try {
+      const blob = await PhotoDB.get(tx.id);
+      if (blob) { url = URL.createObjectURL(blob); photoUrlCache.set(tx.id, url); }
+    } catch (e) {}
+  }
+  if (url) {
+    badge.innerHTML = `<img src="${url}" alt="" style="width:20px;height:20px;border-radius:5px;object-fit:cover;display:inline-block;vertical-align:middle">`;
+    badge.addEventListener("click", (e) => { e.stopPropagation(); openPhotoLightbox(url); });
+  } else {
+    badge.style.opacity = ".45";
+    badge.addEventListener("click", (e) => { e.stopPropagation(); window.showToast("這張照片存放在其他裝置，本機沒有"); });
+  }
+}
+
 const LAST_CAT_ACC_KEY = "mozeLastCatAccV1";
 const RECENT_CATS_KEY = "mozeRecentCatsV1";
 
@@ -39,6 +127,16 @@ const CAT_COLORS = {
   "個人": "#14b8a6", "醫療": "#ef4444", "家居": "#6366f1", "家庭": "#f59e0b",
   "生活": "#10b981", "學習": "#3b82f6", "貓咪": "#f43f5e", "其他": "#64748b"
 };
+
+const AUTO_CAT_PALETTE = ["#f97316","#0ea5e9","#ec4899","#8b5cf6","#14b8a6","#ef4444","#6366f1","#eab308","#10b981","#3b82f6","#f43f5e","#a855f7","#06b6d4","#84cc16","#d946ef","#fb923c"];
+// 自訂主類別（不在預設色票內）依名稱穩定配色，避免全部變同一個灰色
+function catColor(name) {
+  if (name && CAT_COLORS[name]) return CAT_COLORS[name];
+  if (!name) return "#64748b";
+  let h = 0;
+  for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return AUTO_CAT_PALETTE[h % AUTO_CAT_PALETTE.length];
+}
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({
@@ -288,6 +386,39 @@ function txToTimestamp(tx) {
   return isNaN(parsed) ? 0 : parsed;
 }
 
+// ===== 淨資產：資產頁與統計頁共用的計算 =====
+function getFxInfo(name = "", fxRates) {
+  const r = fxRates || { JPY: 0.21, KRW: 0.024, USD: 32.2 };
+  if (name.includes("日幣") || name.includes("JPY")) return { cur: "JPY", sym: "¥", rate: r.JPY };
+  if (name.includes("韓幣") || name.includes("韓元") || name.includes("KRW")) return { cur: "KRW", sym: "₩", rate: r.KRW };
+  if (name.includes("美金") || name.includes("美元") || name.includes("USD")) return { cur: "USD", sym: "US$", rate: r.USD };
+  return { cur: "TWD", sym: "NT$", rate: 1 };
+}
+function isSkippedAccount(state, acc) {
+  return (state.hiddenAccounts || []).includes(acc.name) || ["股票代號", "股票名", "現值"].includes(acc.name) || acc.name.includes(".TW");
+}
+function accountKind(acc) {
+  return {
+    isSec: (acc.category === "證券" || acc.name.includes("證券") || acc.name.includes("借券")),
+    isSpecial: (acc.name === "國泰嚕哪基金" || acc.name === "彰化銀行(房貸)")
+  };
+}
+// 單一月份的淨資產（現值計）= 非證券帳戶 + 證券現值；含當月記帳流水與外幣匯率。
+function computeNetWorthForMonth(state, mIdx, monthStr) {
+  const liveMap = computeLiveAccountBalances(state, mIdx, monthStr);
+  const fxRates = state.forexRates;
+  let nonSec = 0, secMkt = 0;
+  (state.globalData?.assets?.accounts || []).forEach(acc => {
+    if (isSkippedAccount(state, acc)) return;
+    const val = liveMap[acc.name] !== undefined ? liveMap[acc.name] : Number(acc.values?.[mIdx] || 0);
+    const twd = val * getFxInfo(acc.name, fxRates).rate;
+    const { isSec, isSpecial } = accountKind(acc);
+    if (isSec) secMkt += twd;
+    else if (!isSpecial) nonSec += twd;
+  });
+  return { nonSec, secMkt, total: nonSec + secMkt };
+}
+
 function computeLiveAccountBalances(state, mIdx, monthStr) {
   const targetYm = parseYmKeyFromLabel(monthStr);
   const accounts = state.globalData?.assets?.accounts || [];
@@ -525,7 +656,7 @@ function patchLedgerAndBalances() {
           const isXfer = (tx.type === "轉帳" || tx.type === "轉出" || tx.type === "轉入");
           const sign = isXfer ? "" : (isOut ? "-" : "+");
           const colorCls = isXfer ? "text-cyan-400" : (isOut ? "text-rose-400" : "text-emerald-400");
-          const dotColor = CAT_COLORS[tx.mainCat] || "#64748b";
+          const dotColor = catColor(tx.mainCat);
           const initialChar = (tx.mainCat || tx.type || "帳").slice(0, 1);
 
           const wrap = document.createElement("div");
@@ -540,13 +671,14 @@ function patchLedgerAndBalances() {
                 ${esc(initialChar)}
               </div>
               <div class="min-w-0 flex-1">
-                <div class="text-sm font-bold truncate leading-snug">${esc(tx.name || tx.subCat || tx.mainCat || tx.type)}</div>
+                <div class="text-sm font-bold truncate leading-snug">${esc(tx.name || tx.subCat || tx.mainCat || tx.type)}${tx.hasPhoto ? ` <span class="qe-photo-badge" title="照片">📷</span>` : ""}</div>
                 <div class="text-xs text-slate-400 truncate leading-tight mt-0.5">${esc(tx.mainCat || "")}${tx.subCat ? " · " + esc(tx.subCat) : ""} · ${esc(tx.account || "")}${tx.toAccount ? " → " + esc(tx.toAccount) : ""}${tx.project ? " · #" + esc(tx.project) : ""}</div>
               </div>
               <div class="text-sm font-extrabold whitespace-nowrap shrink-0 ${colorCls}">${sign}${esc(tx.currency || "TWD")} ${Math.abs(Number(tx.amount || 0)).toLocaleString()}</div>
             </div>`;
 
           const content = wrap.querySelector(".swipe-row-content");
+          if (tx.hasPhoto) hydratePhotoBadge(wrap, tx);
           let startX = 0, startY = 0, curDx = 0, lockedAxis = null;
           content.addEventListener("touchstart", (e) => {
             startX = e.touches[0].clientX;
@@ -576,6 +708,7 @@ function patchLedgerAndBalances() {
               const bookId = state.activeBookId;
               if (isShared) await deleteDoc(doc(db, "sharedBooks", bookId, "transactions", tx.id));
               else await deleteDoc(doc(db, "users", uid, "transactions", tx.id));
+              if (tx.hasPhoto) { PhotoDB.del(tx.id).catch(() => {}); photoUrlCache.delete(tx.id); }
 
               window.showToast("已刪除紀錄", false, async () => {
                 if (isShared) await addDoc(collection(db, "sharedBooks", bookId, "transactions"), backupCopy);
@@ -600,12 +733,7 @@ function patchLedgerAndBalances() {
   // 帳戶即時餘額計算
   const liveMap = computeLiveAccountBalances(state, mIdx, monthStr);
   const fxRates = state.forexRates || { JPY: 0.21, KRW: 0.024, USD: 32.2 };
-  const getFx = (name = "") => {
-    if (name.includes("日幣") || name.includes("JPY")) return { cur: "JPY", sym: "¥", rate: fxRates.JPY };
-    if (name.includes("韓幣") || name.includes("韓元") || name.includes("KRW")) return { cur: "KRW", sym: "₩", rate: fxRates.KRW };
-    if (name.includes("美金") || name.includes("美元") || name.includes("USD")) return { cur: "USD", sym: "US$", rate: fxRates.USD };
-    return { cur: "TWD", sym: "NT$", rate: 1 };
-  };
+  const getFx = (name = "") => getFxInfo(name, fxRates);
 
   let nonSec = 0, secMkt = 0;
   const cats = {};
@@ -613,13 +741,11 @@ function patchLedgerAndBalances() {
   if (assetsEl) {
     assetsEl.innerHTML = "";
     (state.globalData?.assets?.accounts || []).forEach(acc => {
-      if ((state.hiddenAccounts || []).includes(acc.name)) return;
-      if (["股票代號", "股票名", "現值"].includes(acc.name) || acc.name.includes(".TW")) return;
+      if (isSkippedAccount(state, acc)) return;
       const val = liveMap[acc.name] !== undefined ? liveMap[acc.name] : Number(acc.values?.[mIdx] || 0);
       const fx = getFx(acc.name);
       const twdVal = val * fx.rate;
-      const isSec = (acc.category === "證券" || acc.name.includes("證券") || acc.name.includes("借券"));
-      const isSpecial = (acc.name === "國泰嚕哪基金" || acc.name === "彰化銀行(房貸)");
+      const { isSec, isSpecial } = accountKind(acc);
       if (isSec) secMkt += twdVal;
       else if (!isSpecial) nonSec += twdVal;
       if (!cats[acc.category]) cats[acc.category] = [];
@@ -716,7 +842,7 @@ function renderStatisticsCharts(state, monthAll, mIdx) {
     const segs = sortedCats.map(([cat, val]) => {
       const pct = val / totalExp;
       const dash = pct * circ;
-      const color = CAT_COLORS[cat] || "#64748b";
+      const color = catColor(cat);
       const seg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent" stroke="${color}" stroke-width="16" stroke-dasharray="${dash.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})" />`;
       offset += dash;
       return seg;
@@ -724,7 +850,7 @@ function renderStatisticsCharts(state, monthAll, mIdx) {
 
     const legend = sortedCats.slice(0, 6).map(([cat, val]) => {
       const pct = Math.round((val / totalExp) * 100);
-      const color = CAT_COLORS[cat] || "#64748b";
+      const color = catColor(cat);
       return `<div class="flex items-center justify-between text-xs py-0.5">
         <span class="flex items-center gap-1.5 font-semibold"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${color}"></span>${esc(cat)}</span>
         <span class="text-slate-400 font-bold">${pct}% ($${Math.round(val).toLocaleString()})</span>
@@ -770,16 +896,12 @@ function renderStatisticsCharts(state, monthAll, mIdx) {
   </div>`;
 
   const accs = state.globalData?.assets?.accounts || [];
+  // 與「資產頁」同一套算法（含當月流水、外幣匯率、證券現值）；該月完全沒有快照才顯示「未填」
   const nwSeries = recentMonths.map((mLabel, idx) => {
     const realIdx = sliceStart + idx;
-    let sum = 0;
-    accs.forEach(a => {
-      if ((state.hiddenAccounts || []).includes(a.name)) return;
-      if (["股票代號", "股票名", "現值"].includes(a.name) || a.name.includes(".TW")) return;
-      if (a.name === "國泰嚕哪基金" || a.name === "彰化銀行(房貸)") return;
-      sum += Number(a.values?.[realIdx] || 0);
-    });
-    return { label: mLabel, val: sum };
+    const hasSnapshot = accs.some(a => Number(a.values?.[realIdx] || 0) !== 0);
+    const nw = computeNetWorthForMonth(state, realIdx, mLabel);
+    return { label: mLabel, val: hasSnapshot ? Math.round(nw.total) : 0 };
   });
 
   const nwFmt = (v) => {
@@ -952,7 +1074,7 @@ function fanSetLine(id, a, b, color) {
 // 分支線：＋ 按鈕 → 目前的主類別 →（目前的子類別）
 function updateFanLines() {
   const stemNode = fanHotMain || fanExpanded;
-  const color = stemNode && stemNode._item && !stemNode._item.isMore ? (CAT_COLORS[stemNode._item.mainCat] || null) : null;
+  const color = stemNode && stemNode._item && !stemNode._item.isMore ? (catColor(stemNode._item.mainCat)) : null;
   fanSetLine("qe-line-stem", stemNode ? { x: 0, y: 0 } : null, stemNode ? fanNodePt(stemNode) : null, color);
   const showBranch = fanHotSub && fanExpanded;
   fanSetLine("qe-line-sub", showBranch ? fanNodePt(fanExpanded) : null, showBranch ? fanNodePt(fanHotSub) : null, color);
@@ -1016,7 +1138,7 @@ function expandFanSubs(node) {
     n.textContent = sub;
     n.style.setProperty("--fx", `${p.fx.toFixed(1)}px`);
     n.style.setProperty("--fy", `${p.fy.toFixed(1)}px`);
-    n.style.setProperty("--cc", CAT_COLORS[it.mainCat] || "#0d8a80");
+    n.style.setProperty("--cc", catColor(it.mainCat));
     n.addEventListener("click", (e) => { e.stopPropagation(); fanCommit(it, sub); });
     layer.appendChild(n);
     void n.offsetWidth;
@@ -1112,7 +1234,7 @@ function openFanMenu() {
     node._deg = deg;
     node.style.setProperty("--fx", `${fx.toFixed(1)}px`);
     node.style.setProperty("--fy", `${fy.toFixed(1)}px`);
-    if (!it.isMore) node.style.setProperty("--cc", CAT_COLORS[it.mainCat] || "#0d8a80");
+    if (!it.isMore) node.style.setProperty("--cc", catColor(it.mainCat));
     node.textContent = it.label;
     node.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -1274,6 +1396,20 @@ function buildQuickEntryUI() {
         <div id="qe-sub-chips" class="flex items-center gap-1.5 overflow-x-auto pb-0.5"></div>
       </div>
 
+      <div class="flex items-center gap-2 min-w-0">
+        <label for="qe-photo-inp" class="px-2.5 py-1.5 rounded-xl btn-secondary text-xs font-bold cursor-pointer inline-flex items-center gap-1 shrink-0">
+          <i data-lucide="camera" class="w-4 h-4"></i><span>附加照片</span>
+        </label>
+        <input type="file" id="qe-photo-inp" accept="image/*" class="hidden">
+        <div id="qe-photo-preview" class="hidden shrink-0">
+          <div class="flex items-center gap-1.5">
+            <img id="qe-photo-thumb" alt="" class="w-9 h-9 rounded-lg object-cover">
+            <button type="button" id="qe-photo-remove" class="text-xs text-rose-400 font-bold">移除</button>
+          </div>
+        </div>
+        <span class="text-[11px] text-slate-400 truncate">照片只存在這台裝置</span>
+      </div>
+
       <div id="qe-advanced-panel" class="hidden p-3 rounded-2xl bg-slate-800/40 border space-y-2">
         <div class="grid grid-cols-2 gap-2">
           <div><span class="text-slate-400">專案</span><select id="qe-proj-sel" aria-label="專案" class="w-full p-2 mt-1"></select></div>
@@ -1309,6 +1445,24 @@ function buildQuickEntryUI() {
   grabZone.addEventListener("touchstart", (e) => { grabStartY = e.touches[0].clientY; }, { passive: true });
   grabZone.addEventListener("touchend", (e) => {
     if (e.changedTouches[0].clientY - grabStartY > 55) sheet.classList.add("hidden");
+  });
+
+  document.getElementById("qe-photo-inp").addEventListener("change", async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    try {
+      pendingPhotoBlob = await compressImage(f);
+      pendingPhotoRemoved = false;
+      showPhotoPreview(pendingPhotoBlob);
+    } catch (err) {
+      window.showToast("照片處理失敗，請換一張再試", true);
+    }
+    e.target.value = "";
+  });
+  document.getElementById("qe-photo-remove").addEventListener("click", () => {
+    const had = !!pendingPhotoBlob || !!editingTxSnapshot?.hasPhoto;
+    resetPhotoUI();
+    pendingPhotoRemoved = had;
   });
 
   document.getElementById("qe-more-toggle").addEventListener("click", () => {
@@ -1420,6 +1574,11 @@ function openQuickSheet(editTx, presetSeed) {
   document.getElementById("qe-tags-inp").value = editTx?.tags || "";
   document.getElementById("qe-amount-display").textContent = calcExpr || "0";
 
+  resetPhotoUI();
+  if (editTx?.hasPhoto && editTx.id) {
+    PhotoDB.get(editTx.id).then(blob => { if (blob && editingTxSnapshot?.id === editTx.id && !pendingPhotoBlob) showPhotoPreview(blob); }).catch(() => {});
+  }
+
   setQuickType(currentType);
   renderPresetsBar();
   renderCategoryChips();
@@ -1477,13 +1636,16 @@ function renderCategoryChips() {
   const sRow = document.getElementById("qe-sub-chips");
 
   mRow.innerHTML = orderedMains.map(m => `
-    <button type="button" data-m="${esc(m)}" class="qe-m-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-bold ${m === selectedMainCat ? "btn-primary" : "btn-secondary"}">${esc(m)}</button>
+    <button type="button" data-m="${esc(m)}" style="--cc:${catColor(m)}" class="qe-m-chip qe-cat-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-bold ${m === selectedMainCat ? "is-on" : ""}"><span class="qe-cat-dot"></span>${esc(m)}</button>
   `).join("");
 
   const subs = cats[selectedMainCat] || ["一般"];
   if (!subs.includes(selectedSubCat)) selectedSubCat = subs[0] || "一般";
-  sRow.innerHTML = subs.map(s => `
-    <button type="button" data-s="${esc(s)}" class="qe-s-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold ${s === selectedSubCat ? "btn-primary" : "btn-secondary"}">${esc(s)}</button>
+  // 子類別列整排套用所屬主類別色系，一眼看出目前在哪個大類底下
+  sRow.style.setProperty("--cc", catColor(selectedMainCat));
+  sRow.classList.add("qe-sub-row");
+  sRow.innerHTML = subs.map((sub, i) => `
+    <button type="button" data-s="${esc(sub)}" style="--cc:${catColor(selectedMainCat)}" class="qe-s-chip qe-sub-chip shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold ${i % 2 ? "alt" : ""} ${sub === selectedSubCat ? "is-on" : ""}">${esc(sub)}</button>
   `).join("");
 
   mRow.querySelectorAll(".qe-m-chip").forEach(b => {
@@ -1565,6 +1727,7 @@ async function commitQuickTx(keepOpen) {
   saveLocalMeta();
 
   const isShared = state.activeBookId !== "personal";
+  let savedTxId = null;
 
   if (editingTxSnapshot) {
     const origTime = editingTxSnapshot.time || `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
@@ -1585,12 +1748,14 @@ async function commitQuickTx(keepOpen) {
       ts: !isNaN(parsedTs) ? parsedTs : (editingTxSnapshot.ts || Date.now()),
       project: projVal,
       tags: tagsVal,
+      hasPhoto: pendingPhotoBlob ? true : (pendingPhotoRemoved ? false : !!editingTxSnapshot.hasPhoto),
       updatedAt: now.toISOString()
     };
     delete payload.id;
 
     if (isShared) await updateDoc(doc(db, "sharedBooks", state.activeBookId, "transactions", editingTxSnapshot.id), payload);
     else await updateDoc(doc(db, "users", uid, "transactions", editingTxSnapshot.id), payload);
+    savedTxId = editingTxSnapshot.id;
     editingTxSnapshot = null;
   } else {
     const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
@@ -1614,12 +1779,25 @@ async function commitQuickTx(keepOpen) {
       tags: tagsVal,
       payerEmail: state.currentUser.email,
       payerLabel: state.currentUser.email,
+      hasPhoto: !!pendingPhotoBlob,
       updatedAt: now.toISOString()
     };
 
-    if (isShared) await addDoc(collection(db, "sharedBooks", state.activeBookId, "transactions"), payload);
-    else await addDoc(collection(db, "users", uid, "transactions"), payload);
+    const newRef = isShared
+      ? await addDoc(collection(db, "sharedBooks", state.activeBookId, "transactions"), payload)
+      : await addDoc(collection(db, "users", uid, "transactions"), payload);
+    savedTxId = newRef.id;
   }
+
+  if (savedTxId) {
+    try {
+      if (pendingPhotoBlob) { await PhotoDB.put(savedTxId, pendingPhotoBlob); photoUrlCache.delete(savedTxId); }
+      else if (pendingPhotoRemoved) { await PhotoDB.del(savedTxId); photoUrlCache.delete(savedTxId); }
+    } catch (e) {
+      window.showToast("記帳已儲存，但照片存入本機失敗（可能儲存空間不足）", true);
+    }
+  }
+  resetPhotoUI();
 
   window.showToast(`已儲存 ${currentType} $${amt.toLocaleString()}`);
 
@@ -1662,11 +1840,14 @@ function bootQuickEntry() {
   qeBooted = true;
   buildQuickEntryUI();
   goToToday();
+  if (window.__finDataReady) setTimeout(goToToday, 0);
 }
 
 window.addEventListener("finance:ready", bootQuickEntry);
+// 雲端資料（月份清單）載入完成後，再跳到今天，避免一開始月份還沒就緒而停在舊月份
+window.addEventListener("finance:dataReady", () => { bootQuickEntry(); goToToday(); });
 window.addEventListener("finance:render", () => {
   bootQuickEntry();
   patchLedgerAndBalances();
 });
-bootQuickEntry();
+bootQuickEntry();
