@@ -114,7 +114,7 @@ function checkPeriodicBackupReminder() {
     </div>
     <div class="flex gap-1.5 shrink-0">
       <button id="btn-do-periodic-backup" class="px-2.5 py-1.5 rounded-xl btn-primary font-bold">立即產出</button>
-      <button id="btn-dismiss-backup" class="px-2 py-1.5 rounded-xl btn-secondary">稍後</button>
+      <button id="btn-dismiss-backup" class="px-2.5 py-1.5 rounded-xl btn-secondary">稍後</button>
     </div>
   `;
   ledgerSec.insertBefore(banner, ledgerSec.firstChild);
@@ -229,7 +229,7 @@ function syncDraftBadgesUI() {
   if (dot) dot.classList.toggle("hidden", pendingDrafts.length === 0);
 }
 
-// 改為按需查詢待處理草稿（省去長期背景監聽器）
+// 按需查詢待處理草稿（省去長期背景監聽器）
 async function fetchPendingDrafts(uid) {
   try {
     const q = query(collection(db, "users", uid, "drafts"), where("status", "==", "pending"));
@@ -508,10 +508,11 @@ function bindCsvEvents() {
   });
 
   document.getElementById("btn-download-csv-template").addEventListener("click", () => {
+    const todayStr = new Date().toISOString().slice(0, 10);
     const sampleRows = [
       CSV_HEADERS.join(","),
-      toCsvLine(["現金", "TWD", "支出", "飲食", "午餐", -120, 0, 0, "排骨便當", "自助餐", "2026-12-02", "12:15", "", "範例支出列", "#午餐", ""]),
-      toCsvLine(["薪轉戶", "TWD", "收入", "其他", "薪水", 45000, 0, 0, "12月薪資", "", "2026-12-05", "09:00", "", "範例收入列", "", ""])
+      toCsvLine(["現金", "TWD", "支出", "飲食", "午餐", -120, 0, 0, "排骨便當", "自助餐", todayStr, "12:15", "", "範例支出列", "#午餐", ""]),
+      toCsvLine(["常用銀行帳戶", "TWD", "收入", "其他", "薪水", 45000, 0, 0, "本月薪資", "", todayStr, "09:00", "", "範例收入列", "", ""])
     ];
     const blob = new Blob(["\uFEFF" + sampleRows.join("\n")], { type: "text/csv;charset=utf-8;" });
     openCsvExportChoice(
@@ -661,20 +662,27 @@ function openSettlementWizard() {
   const mIdx = parseInt(sel.value || "0", 10);
   const monthStr = sel.options[sel.selectedIndex]?.text || "當月";
   const s = state.globalData?.salary || {};
+  const accs = state.globalData?.assets?.accounts || [];
+
+  const bankAccs = accs.filter(a => a.category === "銀行" || a.category === "現金").map(a => a.name);
+  const defaultSalAcc = bankAccs.find(n => n.includes("薪轉")) || bankAccs[0] || "常用銀行帳戶";
+  const mortTarget = accs.find(a => a.name === "彰化銀行(房貸)")?.name || accs.find(a => a.name.includes("房貸"))?.name || "";
+  const fundTarget = accs.find(a => a.name === "國泰嚕哪基金")?.name || accs.find(a => a.name.includes("寵物") || a.name.includes("基金"))?.name || "";
+
   const totalSal = Math.round(s.totalSalary?.[mIdx] || 0);
-  const mort = Math.round(s.mortgage?.[mIdx] || 11168);
-  const luna = Math.round(s.luna?.[mIdx] || 3000);
+  const mort = Math.round(s.mortgage?.[mIdx] || 0);
+  const luna = Math.round(s.luna?.[mIdx] || 0);
   const inv = Math.round(s.investment?.[mIdx] || s.investCost?.[mIdx] || 0);
 
   document.getElementById("wizard-body").innerHTML = `
     <div class="p-3 rounded-2xl bg-purple-500/10 border border-purple-500/20 space-y-1.5">
       <div class="font-bold text-purple-400">步驟 1：確認 ${escHtml(monthStr)} 薪資入帳與固定轉帳</div>
       <div>• 實發總薪資：<b>NT$ ${totalSal.toLocaleString()}</b></div>
-      <div>• 房貸固定扣款：<b>NT$ ${mort.toLocaleString()}</b></div>
-      <div>• 嚕哪寵物基金：<b>NT$ ${luna.toLocaleString()}</b></div>
+      <div>• 房貸固定扣款：<b>NT$ ${mort.toLocaleString()}</b>${mortTarget ? `（轉入：${escHtml(mortTarget)}）` : ""}</div>
+      <div>• 專用基金提撥：<b>NT$ ${luna.toLocaleString()}</b>${fundTarget ? `（轉入：${escHtml(fundTarget)}）` : ""}</div>
       <div>• 投資預算/成本：<b>NT$ ${inv.toLocaleString()}</b></div>
       <div class="grid grid-cols-2 gap-2 pt-1">
-        <div><span class="text-slate-400">薪資入帳帳戶</span><input type="text" id="wiz-sal-acc" value="台新薪轉戶" class="w-full p-1.5 mt-0.5"></div>
+        <div><span class="text-slate-400">薪資入帳帳戶</span><input type="text" id="wiz-sal-acc" value="${escHtml(defaultSalAcc)}" class="w-full p-1.5 mt-0.5"></div>
         <div class="flex items-end"><label class="flex items-center gap-1.5 pb-1.5"><input type="checkbox" id="wiz-gen-tx" checked> <span>產生本月固定流水（防重複）</span></label></div>
       </div>
     </div>
@@ -684,7 +692,7 @@ function openSettlementWizard() {
 
   document.getElementById("btn-run-wizard").onclick = async () => {
     const uid = auth.currentUser.uid;
-    const salAcc = document.getElementById("wiz-sal-acc").value.trim() || "台新薪轉戶";
+    const salAcc = document.getElementById("wiz-sal-acc").value.trim() || defaultSalAcc;
     const genTx = document.getElementById("wiz-gen-tx").checked;
     const now = new Date();
     const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -695,8 +703,12 @@ function openSettlementWizard() {
       if (!exists) {
         const items = [];
         if (totalSal > 0) items.push({ type: "收入", account: salAcc, currency: "TWD", amount: totalSal, mainCat: "其他", subCat: "薪水", name: `${monthStr} 實發薪資`, note: marker, date: todayStr, time: "09:00", ts: Date.now(), updatedAt: now.toISOString() });
-        if (mort > 0) items.push({ type: "轉帳", account: salAcc, toAccount: "彰化銀行(房貸)", currency: "TWD", amount: mort, mainCat: "家居", subCat: "房租/房貸", name: `${monthStr} 房貸轉帳`, note: marker, date: todayStr, time: "09:05", ts: Date.now() + 1, updatedAt: now.toISOString() });
-        if (luna > 0) items.push({ type: "轉帳", account: salAcc, toAccount: "國泰嚕哪基金", currency: "TWD", amount: luna, mainCat: "貓咪", subCat: "嚕哪飼料/罐頭", name: `${monthStr} 嚕哪每月基金`, note: marker, date: todayStr, time: "09:10", ts: Date.now() + 2, updatedAt: now.toISOString() });
+        if (mort > 0 && mortTarget) items.push({ type: "轉帳", account: salAcc, toAccount: mortTarget, currency: "TWD", amount: mort, mainCat: "家居", subCat: "房租/房貸", name: `${monthStr} 房貸轉帳`, note: marker, date: todayStr, time: "09:05", ts: Date.now() + 1, updatedAt: now.toISOString() });
+        if (luna > 0 && fundTarget) {
+          const petCat = state.categories?.["貓咪"] ? "貓咪" : (state.categories?.["寵物"] ? "寵物" : "其他");
+          const petSub = state.categories?.[petCat]?.[0] || "專用基金";
+          items.push({ type: "轉帳", account: salAcc, toAccount: fundTarget, currency: "TWD", amount: luna, mainCat: petCat, subCat: petSub, name: `${monthStr} 專用基金`, note: marker, date: todayStr, time: "09:10", ts: Date.now() + 2, updatedAt: now.toISOString() });
+        }
         for (const it of items) {
           const ref = await addDoc(collection(db, "users", uid, "transactions"), it);
           window.__FINANCE_APP__?.upsertLocalTx?.({ id: ref.id, ...it }, "personal");
@@ -1005,7 +1017,6 @@ function openInvoiceModal() {
       resEl.innerHTML = `<div class="text-rose-400">解析不到任何發票，請確認每筆有日期與金額。</div>`;
       return;
     }
-    // 依發票涉及的月份按需載入本地快取，確保跨月發票也能對到
     const ymSet = new Set(invoices.map(inv => String(inv.date || "").slice(0, 7)).filter(Boolean));
     for (const ym of ymSet) {
       await window.__FINANCE_APP__?.ensureMonthLoaded?.(ym, false);
