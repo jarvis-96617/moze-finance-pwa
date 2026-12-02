@@ -5,7 +5,7 @@ const CORE_ASSETS = [
   "./manifest.json",
   "./quick-entry.js?v=10",
   "./stage3-addons.js?v=8",
-  "./modern-theme.css?v=4",
+  "./modern-theme.css?v=5",
   "./icon-192x192.png",
   "./icon-512x512.png"
 ];

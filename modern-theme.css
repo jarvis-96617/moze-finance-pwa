@@ -65,6 +65,21 @@ html body input, html body select, html body textarea {
   border-radius:14px; border:1px solid var(--input-border);
   transition:box-shadow .15s, border-color .15s;
 }
+html body input::placeholder, html body textarea::placeholder {
+  font-size:13px;
+}
+html body input[type="date"] {
+  min-height:38px;
+  line-height:1.25;
+}
+html body #manage-modal input,
+html body #manage-modal select {
+  font-size:14px;
+  min-height:38px;
+}
+html body #manage-modal input::placeholder {
+  font-size:12.5px;
+}
 html body input:focus, html body select:focus, html body textarea:focus {
   border-color:var(--accent); box-shadow:0 0 0 4px var(--tint-accent);
 }
@@ -215,7 +230,6 @@ html body .qe-date-input {
   flex:1 1 0; font-size:14px !important; padding:6px 8px !important;
 }
 
-/* iPhone 16 Pro (393px) 進階三欄：縮小內距與字級，避免專案/手續費/標籤擠到截斷 */
 html body #qe-advanced-panel select,
 html body #qe-advanced-panel input {
   font-size:12px !important;
@@ -223,7 +237,6 @@ html body #qe-advanced-panel input {
   min-width:0;
 }
 
-/* 補記發票小徽章 */
 html body .qe-inv-badge {
   display:inline-flex; align-items:center; gap:4px;
   padding:2px 8px; border-radius:999px;
