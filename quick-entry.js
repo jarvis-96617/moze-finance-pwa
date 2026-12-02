@@ -165,6 +165,7 @@ async function hydratePhotoBadge(wrap, tx) {
 
 const LAST_CAT_ACC_KEY = "mozeLastCatAccV1";
 const RECENT_CATS_KEY = "mozeRecentCatsV1";
+const CARD_BANK_MAP_KEY = "financeCardBankMapV1";
 
 let calcExpr = "";
 let currentType = "支出";
@@ -185,14 +186,14 @@ let selectedIsoDay = formatIsoDate(new Date());
 const DEFAULT_PRESETS = [
   { label: "早餐 55", type: "支出", amount: 55, mainCat: "飲食", subCat: "早餐", account: "現金", name: "早餐" },
   { label: "午餐 120", type: "支出", amount: 120, mainCat: "飲食", subCat: "午餐", account: "現金", name: "午餐" },
-  { label: "微糖純茶 45", type: "支出", amount: 45, mainCat: "飲食", subCat: "飲料/點心", account: "現金", name: "微糖純茶" }
+  { label: "飲料 45", type: "支出", amount: 45, mainCat: "飲食", subCat: "飲料/點心", account: "現金", name: "飲料" }
 ];
 
 // 柔和莫蘭迪淡色系分類色票
 const CAT_COLORS = {
   "飲食": "#c98663", "交通": "#6694ad", "購物": "#be7a96", "娛樂": "#8e7eb3",
   "個人": "#5e9c96", "醫療": "#c96f6b", "家居": "#7983b5", "家庭": "#c4965a",
-  "生活": "#639e85", "學習": "#678bb8", "貓咪": "#c77988", "其他": "#7c8899"
+  "生活": "#639e85", "學習": "#678bb8", "寵物": "#c77988", "貓咪": "#c77988", "其他": "#7c8899"
 };
 
 const AUTO_CAT_PALETTE = [
@@ -327,7 +328,7 @@ function isSkippedAccount(state, acc) {
 function accountKind(acc) {
   return {
     isSec: (acc.category === "證券" || acc.name.includes("證券") || acc.name.includes("借券")),
-    isSpecial: (acc.name === "國泰嚕哪基金" || acc.name === "彰化銀行(房貸)")
+    isSpecial: (acc.name === "國泰嚕哪基金" || acc.name === "彰化銀行(房貸)" || acc.name.includes("專用基金") || acc.name.includes("房貸專戶"))
   };
 }
 function computeNetWorthForMonth(state, mIdx, monthStr) {
@@ -672,17 +673,22 @@ function patchLedgerAndBalances() {
   const assetsEl = document.getElementById("assets-list");
   if (assetsEl) {
     assetsEl.innerHTML = "";
-    (state.globalData?.assets?.accounts || []).forEach(acc => {
-      if (isSkippedAccount(state, acc)) return;
-      const val = liveMap[acc.name] !== undefined ? liveMap[acc.name] : Number(acc.values?.[mIdx] || 0);
-      const fx = getFx(acc.name);
-      const twdVal = val * fx.rate;
-      const { isSec, isSpecial } = accountKind(acc);
-      if (isSec) secMkt += twdVal;
-      else if (!isSpecial) nonSec += twdVal;
-      if (!cats[acc.category]) cats[acc.category] = [];
-      cats[acc.category].push({ ...acc, val, fx, twdVal });
-    });
+    const accList = state.globalData?.assets?.accounts || [];
+    if (!accList.length) {
+      assetsEl.innerHTML = `<div class="glass-card p-5 text-center text-xs text-slate-400">尚未建立任何帳戶，請點上方「+ 新增帳戶」開始設定您的現金、銀行或信用卡帳戶。</div>`;
+    } else {
+      accList.forEach(acc => {
+        if (isSkippedAccount(state, acc)) return;
+        const val = liveMap[acc.name] !== undefined ? liveMap[acc.name] : Number(acc.values?.[mIdx] || 0);
+        const fx = getFx(acc.name);
+        const twdVal = val * fx.rate;
+        const { isSec, isSpecial } = accountKind(acc);
+        if (isSec) secMkt += twdVal;
+        else if (!isSpecial) nonSec += twdVal;
+        if (!cats[acc.category]) cats[acc.category] = [];
+        cats[acc.category].push({ ...acc, val, fx, twdVal });
+      });
+    }
 
     const s = state.globalData?.salary || {};
     const port = state.portfolioByMonth?.[monthStr] || [];
@@ -722,26 +728,56 @@ function patchLedgerAndBalances() {
 
   const gapEl = document.getElementById("card-gap-list");
   if (gapEl) {
-    const mappings = [
-      { bankName: "台新Richart網銀", cardName: "台新GOGO卡" },
-      { bankName: "NewNewBank", cardName: "聯邦賴點卡" },
-      { bankName: "國泰交割戶", cardName: "國泰CUBE卡" },
-      { bankName: "彰化銀行(信用)", cardName: "彰銀MY購卡" },
-      { bankName: "永豐銀行", cardName: "永豐DaWAY" },
-      { bankName: "中國信託HB", cardName: "中國信託秀泰卡" },
-      { bankName: "玉山銀行", cardName: "玉山Unicard" }
-    ];
-    gapEl.innerHTML = "";
-    mappings.forEach(m => {
-      const bBal = Number(liveMap[m.bankName] || 0);
-      const cDue = Math.abs(Number(liveMap[m.cardName] || 0));
-      const need = Math.max(0, cDue - bBal);
-      gapEl.innerHTML += `
-        <div class="p-2.5 rounded-xl border ${need > 0 ? "bg-rose-500/10 border-rose-500/30" : "bg-slate-800/40"} text-xs space-y-1">
-          <div class="flex justify-between font-bold text-sm"><span>${esc(m.cardName)}</span><span class="${need > 0 ? "text-rose-400" : "text-emerald-400"}">${need > 0 ? "需補 NT$ " + Math.round(need).toLocaleString() : "餘額充足"}</span></div>
-          <div class="flex justify-between text-slate-400"><span>扣款戶：${esc(m.bankName)} ($${Math.round(bBal).toLocaleString()})</span><span>應繳：$${Math.round(cDue).toLocaleString()}</span></div>
-        </div>`;
-    });
+    let savedMap = {};
+    try { savedMap = JSON.parse(localStorage.getItem(CARD_BANK_MAP_KEY) || "{}"); } catch (e) {}
+
+    const allAccs = (state.globalData?.assets?.accounts || []).filter(a => !isSkippedAccount(state, a));
+    const cards = allAccs.filter(a => a.category === "信用卡" || a.name.includes("卡"));
+    const banks = allAccs.filter(a => a.category === "銀行" || a.category === "現金");
+
+    const defaultPairs = {
+      "台新GOGO卡": "台新Richart網銀",
+      "聯邦賴點卡": "NewNewBank",
+      "國泰CUBE卡": "國泰交割戶",
+      "彰銀MY購卡": "彰化銀行(信用)",
+      "永豐DaWAY": "永豐銀行",
+      "中國信託秀泰卡": "中國信託HB",
+      "玉山Unicard": "玉山銀行"
+    };
+
+    if (!cards.length) {
+      gapEl.innerHTML = `<div class="text-xs text-slate-400 py-4 text-center">尚未建立信用卡帳戶，新增「信用卡」分類帳戶後即可自動試算扣款差額。</div>`;
+    } else if (!banks.length) {
+      gapEl.innerHTML = `<div class="text-xs text-slate-400 py-4 text-center">請先新增至少一個「銀行」或「現金」帳戶作為扣款帳戶。</div>`;
+    } else {
+      gapEl.innerHTML = cards.map(c => {
+        const chosenBank = savedMap[c.name] || (banks.find(b => b.name === defaultPairs[c.name])?.name) || banks[0].name;
+        const bBal = Number(liveMap[chosenBank] || 0);
+        const cDue = Math.abs(Number(liveMap[c.name] || 0));
+        const need = Math.max(0, cDue - bBal);
+        return `
+          <div class="p-2.5 rounded-xl border ${need > 0 ? "bg-rose-500/10 border-rose-500/30" : "bg-slate-800/40"} text-xs space-y-1.5">
+            <div class="flex justify-between font-bold text-sm"><span>${esc(c.name)}</span><span class="${need > 0 ? "text-rose-400" : "text-emerald-400"}">${need > 0 ? "需補 NT$ " + Math.round(need).toLocaleString() : "餘額充足"}</span></div>
+            <div class="flex items-center justify-between gap-2 text-slate-400">
+              <div class="flex items-center gap-1 min-w-0">
+                <span class="shrink-0">扣款戶：</span>
+                <select data-card="${esc(c.name)}" class="card-bank-sel p-1 text-xs font-semibold truncate">
+                  ${banks.map(b => `<option value="${esc(b.name)}" ${b.name === chosenBank ? "selected" : ""}>${esc(b.name)} ($${Math.round(Number(liveMap[b.name] || 0)).toLocaleString()})</option>`).join("")}
+                </select>
+              </div>
+              <span class="shrink-0">應繳：$${Math.round(cDue).toLocaleString()}</span>
+            </div>
+          </div>`;
+      }).join("");
+
+      gapEl.querySelectorAll(".card-bank-sel").forEach(sel => {
+        sel.addEventListener("change", () => {
+          savedMap[sel.dataset.card] = sel.value;
+          try { localStorage.setItem(CARD_BANK_MAP_KEY, JSON.stringify(savedMap)); } catch (e) {}
+          patchLedgerAndBalances();
+        });
+      });
+    }
   }
 
   renderStatisticsCharts(state, monthAll, mIdx);
@@ -1466,7 +1502,7 @@ function openQuickSheet(editTx, presetSeed) {
   currentType = seed?.type === "轉出" || seed?.type === "轉入" ? "轉帳" : (seed?.type || "支出");
   calcExpr = seed?.amount ? String(Math.abs(Number(seed.amount))) : "";
   selectedMainCat = seed?.mainCat || recentCats[0] || mains[0] || "飲食";
-  selectedSubCat = seed?.subCat || (cats[selectedMainCat]?.[0] || "午餐");
+  selectedSubCat = seed?.subCat || (cats[selectedMainCat]?.[0]) || "午餐";
 
   const accs = getAccountList();
   const catKey = `${selectedMainCat}::${selectedSubCat}`;
