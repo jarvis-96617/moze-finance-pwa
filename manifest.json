@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "私人財務管家",
-  "short_name": "我的資產",
+  "name": "財務與記帳管家",
+  "short_name": "財務管家",
   "description": "記帳與資產總覽",
   "lang": "zh-TW",
   "start_url": "./index.html?src=pwa",
