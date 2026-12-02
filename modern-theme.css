@@ -84,6 +84,21 @@ html body .text-rose-400, html body .text-rose-300 { color:var(--red) !important
 html body .text-emerald-400, html body .text-emerald-300 { color:var(--green) !important; }
 html body .text-amber-400 { color:var(--amber) !important; }
 
+/* 淺色模式下提升原本寫死暗色 bg-slate-* 的對比與柔和度（登入畫面除外） */
+html:not([data-theme="dark"]) body :not(#auth-screen) [class*="bg-slate-800"],
+html:not([data-theme="dark"]) body :not(#auth-screen) [class*="bg-slate-900"],
+html:not([data-theme="dark"]) body :not(#auth-screen) [class*="bg-slate-700"] {
+  background-color:rgba(148,163,184,.10) !important;
+  color:var(--ink) !important;
+}
+html:not([data-theme="dark"]) body :not(#auth-screen) .text-slate-100,
+html:not([data-theme="dark"]) body :not(#auth-screen) .text-slate-200 {
+  color:var(--ink) !important;
+}
+html:not([data-theme="dark"]) body :not(#auth-screen) .text-slate-300 {
+  color:var(--ink-2) !important;
+}
+
 /* ---------- 2. 卡片、輸入框與細線區隔 ---------- */
 html body .glass-card {
   border-radius:var(--r-card);
@@ -382,6 +397,28 @@ html body .swipe-row-content {
 }
 html body #tx-type-chips .ftype-chip { padding:6px 13px; font-size:13px; border-radius:999px; }
 html body .asset-sub-btn { border-radius:12px; padding:8px 0; }
+
+/* ---------- 小螢幕（如 375px）防重疊與防遮擋 ---------- */
+@media (max-width:390px) {
+  html body nav.fixed {
+    left:8px; right:8px; bottom:calc(env(safe-area-inset-bottom,0px) + 8px);
+    padding:4px 4px;
+  }
+  html body .tabbar-item {
+    font-size:10.5px;
+    padding:6px 2px;
+  }
+  html body #qe-center-fan-btn {
+    width:46px; height:46px;
+    margin:-10px auto 0 auto;
+  }
+  html body #nav-draft-dot {
+    right:8px;
+  }
+  html body #app {
+    padding-bottom:7.2rem;
+  }
+}
 
 /* ---------- 7. Toast / 登入畫面 ---------- */
 html body #toast {
