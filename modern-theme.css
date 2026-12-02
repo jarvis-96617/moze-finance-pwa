@@ -1,5 +1,5 @@
 /* ============================================================
-   modern-theme.css — 現代感外觀覆蓋層（不動任何 JS 邏輯）
+   modern-theme.css — 現代感外觀覆蓋層（統一樣式管理）
    載入順序：放在 index.html </head> 之前即可
    風格：冷灰白底 + 極光漸層 + 通透玻璃卡片 + 懸浮膠囊導覽列
    ============================================================ */
@@ -9,7 +9,7 @@
   --bg:#f4f5f8; --ink:#0f172a; --ink-2:#334155; --ink-3:#586377; --ink-4:#667085;
   --accent:#0b7f78; --red:#d92d20; --green:#0f8a4f; --amber:#b45309;
   --line:rgba(15,23,42,.08);
-  --glass:rgba(255,255,255,.78); --glass-flat:rgba(255,255,255,.92); --glass-strong:rgba(255,255,255,.88);
+  --glass:rgba(255,255,255,.78); --glass-flat:rgba(255,255,255,.92); --glass-strong:rgba(255,255,255,.94);
   --card-border:rgba(255,255,255,.75); --card-hi:rgba(255,255,255,.9);
   --shadow:0 1px 2px rgba(15,23,42,.04), 0 10px 28px -10px rgba(15,23,42,.14);
   --slate-bg:rgba(15,23,42,.05);
@@ -18,7 +18,7 @@
   --nav-bg:rgba(255,255,255,.74); --nav-border:rgba(255,255,255,.8);
   --nav-shadow:0 1px 2px rgba(15,23,42,.05), 0 18px 40px -12px rgba(15,23,42,.25);
   --btn-pri-bg:linear-gradient(135deg,#0d8a80 0%,#0e7490 100%);
-  --btn-sec-bg:rgba(15,23,42,.05); --btn-sec-border:rgba(15,23,42,.05);
+  --btn-sec-bg:rgba(15,23,42,.05); --btn-sec-border:rgba(15,23,42,.08);
   --soft-dark-accent:linear-gradient(135deg,#0d8a80 0%,#0e7490 100%);
   --tint-accent:rgba(13,138,128,.12); --tint-accent-b:rgba(13,138,128,.30);
   --blob1:rgba(94,234,212,.30); --blob2:rgba(129,140,248,.22);
@@ -29,7 +29,7 @@
   --bg:#090d16; --ink:#f4f6fb; --ink-2:#cdd5e3; --ink-3:#9aa6bb; --ink-4:#8794ab;
   --accent:#5eead4; --red:#fb7185; --green:#4ade80; --amber:#fbbf24;
   --line:rgba(255,255,255,.08);
-  --glass:rgba(24,31,47,.70); --glass-flat:rgba(28,36,54,.88); --glass-strong:rgba(18,24,38,.90);
+  --glass:rgba(24,31,47,.70); --glass-flat:rgba(28,36,54,.88); --glass-strong:rgba(20,27,43,.95);
   --card-border:rgba(255,255,255,.08); --card-hi:rgba(255,255,255,.06);
   --shadow:0 1px 2px rgba(0,0,0,.30), 0 14px 32px -12px rgba(0,0,0,.55);
   --slate-bg:rgba(255,255,255,.06);
@@ -38,7 +38,7 @@
   --nav-bg:rgba(22,29,45,.74); --nav-border:rgba(255,255,255,.10);
   --nav-shadow:0 1px 2px rgba(0,0,0,.4), 0 20px 44px -12px rgba(0,0,0,.7);
   --btn-pri-bg:linear-gradient(135deg,#0f9488 0%,#0e7490 100%);
-  --btn-sec-bg:rgba(255,255,255,.07); --btn-sec-border:rgba(255,255,255,.06);
+  --btn-sec-bg:rgba(255,255,255,.07); --btn-sec-border:rgba(255,255,255,.10);
   --soft-dark-accent:linear-gradient(135deg,#0f9488 0%,#0e7490 100%);
   --tint-accent:rgba(94,234,212,.14); --tint-accent-b:rgba(94,234,212,.34);
   --blob1:rgba(45,212,191,.16); --blob2:rgba(129,140,248,.16);
@@ -85,7 +85,7 @@ html body #txt-month-expense {
   font-size:1.65rem; font-weight:800; letter-spacing:-0.035em; line-height:1.1;
 }
 
-/* ---------- 4. 懸浮膠囊導覽列 + 中央 FAB ---------- */
+/* ---------- 4. 懸浮膠囊導覽列 + 中央 FAB 與扇形選單 ---------- */
 html body nav.fixed {
   left:14px; right:14px; bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
   padding:6px 8px; border-radius:30px;
@@ -104,52 +104,181 @@ html body #qe-center-fan-btn {
   background:var(--btn-pri-bg);
   box-shadow:0 0 0 5px var(--nav-bg), 0 12px 24px -6px rgba(14,116,144,.65), inset 0 1px 0 rgba(255,255,255,.3);
   transition:transform .25s cubic-bezier(.3,1.4,.5,1);
+  touch-action:none; -webkit-user-select:none; user-select:none; flex-shrink:0;
 }
 html body #qe-center-fan-btn.active { transform:rotate(135deg); }
 
 html body #qe-fan-backdrop {
+  position:fixed; inset:0; z-index:38;
   background:rgba(9,13,22,.35);
   -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);
+  opacity:0; pointer-events:none; transition:opacity .18s ease;
+}
+html body #qe-fan-backdrop.open { opacity:1; pointer-events:auto; }
+
+html body #qe-fan-layer {
+  position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom,0px) + 42px);
+  width:0; height:0; z-index:42; pointer-events:none;
 }
 html body .qe-fan-node {
+  position:absolute; left:0; top:0; padding:8px 13px; border-radius:999px;
+  display:inline-flex; align-items:center; justify-content:center;
+  font-size:13px; font-weight:800; line-height:1.1; white-space:nowrap;
   color:var(--ink); background:var(--glass-strong);
   border:1px solid var(--card-border);
   -webkit-backdrop-filter:blur(20px) saturate(180%); backdrop-filter:blur(20px) saturate(180%);
   box-shadow:0 10px 24px -8px rgba(15,23,42,.35);
+  opacity:0; pointer-events:none;
+  transform:translate(-50%, -50%) scale(0.5);
+  transition:transform .22s cubic-bezier(.18, .9, .28, 1.12), opacity .15s ease;
+}
+html body #qe-fan-layer.open .qe-fan-node {
+  opacity:1; pointer-events:auto;
+  transform:translate(calc(-50% + var(--fx)), calc(-50% + var(--fy))) scale(1);
+}
+html body #qe-fan-layer.open .qe-fan-node.qe-sub {
+  opacity:0; pointer-events:none;
+  transform:translate(calc(-50% + var(--fx) * .55), calc(-50% + var(--fy) * .55)) scale(.6);
+}
+html body #qe-fan-layer.open .qe-fan-node.qe-sub.in {
+  opacity:1; pointer-events:auto;
+  transform:translate(calc(-50% + var(--fx)), calc(-50% + var(--fy))) scale(1);
+}
+html body #qe-fan-layer.open .qe-fan-node.is-hot,
+html body #qe-fan-layer.open .qe-fan-node.qe-sub.in.is-hot {
+  transform:translate(calc(-50% + var(--fx)), calc(-50% + var(--fy))) scale(1.16);
+  z-index:2;
 }
 html body .qe-fan-node.is-more { color:#fff; background:var(--btn-pri-bg); border-color:transparent; }
+html body .qe-fan-node.is-hot {
+  background:var(--cc, #0d8a80); color:#fff; border-color:transparent;
+  box-shadow:0 12px 26px -6px var(--cc, rgba(14, 116, 144, .6));
+}
+html body .qe-fan-node.is-parent {
+  box-shadow:0 0 0 2px var(--cc, #0d8a80), 0 10px 24px -8px rgba(15, 23, 42, .35);
+}
+html body #qe-fan-svg {
+  position:absolute; left:0; top:0; width:1px; height:1px;
+  overflow:visible; pointer-events:none;
+}
+html body #qe-fan-svg path {
+  fill:none; stroke:var(--cc, #0d8a80); stroke-width:3.5; stroke-linecap:round;
+  stroke-dasharray:1; stroke-dashoffset:1; opacity:0;
+  filter:drop-shadow(0 0 5px var(--cc, #0d8a80));
+  transition:stroke-dashoffset .22s ease, opacity .12s ease;
+}
+html body #qe-fan-svg path.on { stroke-dashoffset:0; opacity:.95; }
+html body #qe-fan-hint {
+  position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom, 0px) + 410px);
+  transform:translateX(-50%); z-index:43; pointer-events:none;
+  padding:7px 14px; border-radius:999px; font-size:13px; font-weight:800; white-space:nowrap;
+  color:var(--ink); background:var(--glass-strong); border:1px solid var(--card-border);
+  box-shadow:0 8px 22px -8px rgba(15, 23, 42, .35);
+  opacity:0; transition:opacity .15s ease;
+}
+html body #qe-fan-hint.show { opacity:1; }
 
-/* ---------- 5. 底部彈窗（Sheet）+ 抓取條 ---------- */
+/* ---------- 5. 底部彈窗（Sheet）+ 抓取條 + 數字鍵盤 ---------- */
 html body .modal-sheet, html body .qe-sheet {
   border-radius:28px 28px 0 0;
   border:1px solid var(--card-border); border-bottom:0;
   box-shadow:0 -20px 60px -20px rgba(0,0,0,.35);
+  background-color:var(--glass-strong);
+  -webkit-backdrop-filter:blur(36px) saturate(180%); backdrop-filter:blur(36px) saturate(180%);
 }
 html body .modal-sheet::before {
   content:""; display:block; width:38px; height:5px; border-radius:99px;
   background:var(--ink-4); opacity:.35; margin:-6px auto 12px;
 }
-@media (min-width:640px) { html body .modal-sheet, html body .qe-sheet { border-radius:28px; border-bottom:1px solid var(--card-border); } }
+@media (min-width:640px) {
+  html body .modal-sheet, html body .qe-sheet {
+    border-radius:28px; border-bottom:1px solid var(--card-border);
+  }
+}
 html body [role="dialog"] { -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
 
+html body .qe-sheet {
+  max-height:calc(100dvh - env(safe-area-inset-top,0px) - 6px);
+  padding-bottom:calc(env(safe-area-inset-bottom,0px) + .5rem);
+  overscroll-behavior:contain;
+  overflow-x:hidden; max-width:100%;
+  animation:qeUp .24s cubic-bezier(.2,.9,.25,1);
+}
+html body .qe-sheet::before { display:none; }
+html body .qe-sheet input, html body .qe-sheet select { border-radius:12px; }
+html body .qe-sheet #qe-grabber-zone { padding-top:2px; padding-bottom:2px; }
+html body .qe-sheet .qe-sub-row { padding:4px 6px; }
+@keyframes qeUp { from { transform:translateY(32px); opacity:0; } to { transform:none; opacity:1; } }
+
+html body .qe-date-input {
+  min-width:0 !important; max-width:100% !important;
+  flex:1 1 0; font-size:14px !important; padding:6px 8px !important;
+}
+
+/* iPhone 16 Pro (393px) 進階三欄：縮小內距與字級，避免專案/手續費/標籤擠到截斷 */
+html body #qe-advanced-panel select,
+html body #qe-advanced-panel input {
+  font-size:12px !important;
+  padding:6px 6px !important;
+  min-width:0;
+}
+
+/* 補記發票小徽章 */
+html body .qe-inv-badge {
+  display:inline-flex; align-items:center; gap:4px;
+  padding:2px 8px; border-radius:999px;
+  font-size:11px; font-weight:700;
+  color:var(--amber);
+  background:color-mix(in srgb, var(--amber) 14%, transparent);
+  border:1px solid color-mix(in srgb, var(--amber) 32%, transparent);
+}
+html body .qe-inv-badge button {
+  font-weight:800; line-height:1; padding:0 2px; cursor:pointer;
+}
+
 html body .qe-key-btn {
-  border:0; border-radius:14px; min-height:clamp(36px, 5.6dvh, 48px); font-size:19px; font-weight:700; padding:0;
-  background:var(--btn-sec-bg);
+  border:1px solid var(--btn-sec-border); border-radius:14px;
+  min-height:clamp(36px, 5.6dvh, 48px);
+  font-size:18px; font-weight:800; padding:0;
+  background:var(--btn-sec-bg); color:var(--ink);
 }
 html body .qe-key-btn:active { background:var(--tint-accent); }
 
-/* ---------- 6. 月曆 / 明細列 / 篩選 ---------- */
-html body .cal-day-btn { height:38px; border-radius:50%; font-weight:600; }
+@media (max-height:700px) {
+  html body .qe-key-btn { min-height:34px; font-size:17px; }
+  html body .qe-sheet #qe-amount-display { font-size:1.4rem; }
+}
+
+/* ---------- 6. 月曆 / 明細列 / 滑動操作 / 篩選 ---------- */
+html body .cal-day-btn {
+  position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  height:36px; border-radius:12px; font-weight:700; color:var(--ink);
+}
+html body .cal-day-btn.other-month { color:var(--ink-4); opacity:.55; }
 html body .cal-day-btn.selected {
-  background:var(--btn-pri-bg); color:#fff !important;
+  background:var(--btn-pri-bg); color:#fff !important; opacity:1;
   box-shadow:0 6px 14px -4px rgba(14,116,144,.6);
 }
-html body .cal-day-dot { width:5px; height:5px; }
+html body .cal-day-dot {
+  width:5px; height:5px; border-radius:999px;
+  background:var(--accent); margin-top:1px;
+}
+html body .cal-day-btn.selected .cal-day-dot { background:#fff; }
 
-html body .swipe-row-wrap { border-radius:18px; }
+html body .swipe-row-wrap { position:relative; overflow:hidden; border-radius:18px; }
+html body .swipe-action-bg {
+  position:absolute; inset:0; z-index:1;
+  display:flex; align-items:center; justify-content:space-between;
+  padding:0 14px; font-size:13px; font-weight:800;
+  opacity:0; transition:opacity .15s ease;
+  background:linear-gradient(90deg, rgba(56,189,248,.18), rgba(251,113,133,.20));
+}
+html body .swipe-row-wrap.swiping .swipe-action-bg { opacity:1; }
 html body .swipe-row-content {
+  position:relative; z-index:2;
   border:1px solid var(--card-border); border-radius:18px;
   background:var(--glass-flat); box-shadow:var(--shadow);
+  transition:transform .18s ease; touch-action:pan-y;
 }
 html body #tx-type-chips .ftype-chip { padding:7px 14px; font-size:13px; border-radius:999px; }
 html body .asset-sub-btn { border-radius:14px; padding:9px 0; }
@@ -184,7 +313,6 @@ html body #auth-screen .auth-panel {
 html body .qe-cat-chip, html body .qe-sub-chip {
   border:1px solid transparent; transition:background-color .15s, color .15s, border-color .15s;
 }
-/* 主類別：膠囊 + 色點，柔和底色；選中時整顆實心 */
 html body .qe-cat-chip {
   display:inline-flex; align-items:center; gap:6px;
   color:var(--ink-2);
@@ -198,7 +326,6 @@ html body .qe-cat-chip.is-on {
   box-shadow:0 6px 14px -6px var(--cc);
 }
 html body .qe-cat-chip.is-on .qe-cat-dot { background:#fff; }
-/* 子類別：圓角方塊（與主類別膠囊形狀不同），整排帶所屬主類別色系 */
 html body .qe-sub-row {
   padding:6px 8px; border-radius:14px;
   background:color-mix(in srgb, var(--cc) 8%, transparent);
@@ -221,19 +348,3 @@ html body .qe-sub-chip.is-on {
 
 /* 明細列照片標記 */
 html body .qe-photo-badge { display:inline-block; vertical-align:middle; font-size:12px; cursor:pointer; }
-
-
-/* ---------- 10. 記帳視窗緊湊版：未展開 / 展開「進階欄位」都盡量一頁看完 ---------- */
-html body .qe-sheet {
-  max-height:calc(100dvh - env(safe-area-inset-top,0px) - 6px);
-  padding-bottom:calc(env(safe-area-inset-bottom,0px) + .5rem);
-  overscroll-behavior:contain;
-}
-html body .qe-sheet::before { display:none; }
-html body .qe-sheet input, html body .qe-sheet select { border-radius:12px; }
-html body .qe-sheet #qe-grabber-zone { padding-top:2px; padding-bottom:2px; }
-html body .qe-sheet .qe-sub-row { padding:4px 6px; }
-@media (max-height:700px) {
-  html body .qe-key-btn { min-height:34px; font-size:17px; }
-  html body .qe-sheet #qe-amount-display { font-size:1.4rem; }
-}

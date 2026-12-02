@@ -192,7 +192,6 @@
       box-shadow: 0 20px 50px rgba(10, 15, 28, 0.35);
     }
 
-    /* 固定頂部總欄（月份 + 帳本 + 本月支出/收入/結餘） */
     .safe-top-header { padding-top:calc(env(safe-area-inset-top,0px) + 0.45rem); }
     body header.sticky {
       background-color:var(--header-bg);
@@ -256,7 +255,7 @@
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=3">
+  <link rel="stylesheet" href="modern-theme.css?v=4">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
@@ -288,26 +287,24 @@
       var p = 0, t0 = Date.now(), done = false, timer;
       function finish() {
         if (done) return; done = true; clearInterval(timer);
-        // 至少顯示 350ms，避免一閃而過
         var wait = Math.max(0, 350 - (Date.now() - t0));
         setTimeout(function () {
           bar.style.width = "100%";
           setTimeout(function () { box.classList.add("hide"); setTimeout(function () { box.remove(); }, 400); }, 180);
         }, wait);
       }
-      // 階段式進度：平滑推進到 88% 後等待（收到登入狀態回呼才衝到 100%）
       timer = setInterval(function () {
         var el = Date.now() - t0;
         p += (88 - p) * 0.045;
         bar.style.width = p.toFixed(1) + "%";
         if (el > 3000) txt.textContent = "網路連線較慢，正在準備登入畫面…";
-        if (el > 12000) finish(); // 保底：最多 12 秒後一律進入登入畫面
+        if (el > 12000) finish();
       }, 60);
       window.__bootDone = finish;
     })();
   </script>
 
-  <!-- 1. 全螢幕登入畫面（Google / Apple / 電子郵件） -->
+  <!-- 1. 全螢幕登入畫面 -->
   <div id="auth-screen" class="fixed inset-0 z-50 flex flex-col items-center justify-center p-6 overflow-y-auto">
     <div class="auth-panel max-w-sm w-full p-7 rounded-3xl text-center space-y-4 my-auto">
       <img src="icon-192x192.png" alt="財務與記帳管家" class="w-20 h-20 mx-auto rounded-[22px] shadow-lg">
@@ -348,7 +345,6 @@
   <!-- 2. 主應用程式介面 -->
   <div id="app" class="hidden flex-1 flex flex-col max-w-md mx-auto w-full">
 
-    <!-- 滑動時固定在最上面的總欄（月份切換 + 帳本 + 本月收支結餘） -->
     <header class="sticky top-0 w-full z-40 px-2.5 pb-1.5 safe-top-header space-y-1.5">
       <div class="flex items-center justify-between gap-1.5">
         <div class="flex items-center gap-1">
@@ -372,7 +368,6 @@
         <select id="select-book" aria-label="切換帳本" class="hidden"><option value="personal">個人帳本</option></select>
       </div>
 
-      <!-- 緊湊版本月收支結餘總欄（固定置頂） -->
       <div id="sticky-month-summary" class="glass-card px-3 py-2 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="text-[11px] text-slate-400 font-semibold leading-none">本月總支出</div>
@@ -396,7 +391,21 @@
           <span class="text-xs text-indigo-400 font-semibold">共同帳本</span>
         </div>
 
-        <div id="project-budget-list" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
+        <!-- 可收合專案預算區塊 -->
+        <div id="project-budget-card" class="hidden glass-card p-2 space-y-1.5">
+          <button type="button" id="btn-toggle-projects" class="w-full flex items-center justify-between text-xs font-bold text-slate-300 px-0.5">
+            <span class="flex items-center gap-1.5">
+              <i data-lucide="folder-kanban" class="w-3.5 h-3.5 text-cyan-400"></i>
+              <span>專案預算</span>
+              <span id="txt-project-count" class="text-slate-400 font-semibold">(0)</span>
+            </span>
+            <span class="flex items-center gap-1 text-[11px] text-slate-400">
+              <span id="txt-project-toggle-label">展開</span>
+              <i id="ico-project-chevron" data-lucide="chevron-down" class="w-3.5 h-3.5 transition-transform"></i>
+            </span>
+          </button>
+          <div id="project-budget-list" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-0.5"></div>
+        </div>
 
         <!-- MOZE 風格：單日 / 展開整月曆選日 + 檢視模式切換 -->
         <div id="moze-calendar-card" class="glass-card p-2.5 space-y-1.5">
@@ -413,14 +422,13 @@
             </div>
           </div>
 
-          <!-- 週列 / 完整月曆格 -->
           <div class="grid grid-cols-7 text-center text-[11px] font-bold text-slate-400 pt-0.5">
             <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
           </div>
           <div id="moze-calendar-grid" class="grid grid-cols-7 gap-y-1 text-center text-xs"></div>
         </div>
 
-        <!-- 搜尋與橫向 Chips 類型篩選（緊湊間距） -->
+        <!-- 搜尋與橫向 Chips 類型篩選 -->
         <div class="glass-card p-2 space-y-1.5">
           <div class="relative">
             <input type="search" id="inp-tx-search" class="w-full pl-8 pr-2.5 py-1.5" placeholder="搜尋名稱、類別、商家或備註...">
@@ -704,15 +712,28 @@
         </div>
         <div id="sub-cat-chips" class="flex flex-wrap gap-1.5 pt-1"></div>
       </div>
+
+      <!-- 專案與預算管理（支援起訖日期區間） -->
       <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2">
-        <div class="font-bold">專案與預算管理</div>
+        <div class="font-bold">專案與預算管理（日期區間可選填，留空則不限日期）</div>
         <div class="flex gap-1.5">
-          <input type="text" id="new-project-name" class="flex-1 p-2" placeholder="專案名稱">
+          <input type="text" id="new-project-name" class="flex-1 p-2" placeholder="專案名稱（如：京阪行）">
           <input type="number" inputmode="decimal" id="new-project-budget" class="w-28 p-2" placeholder="預算金額">
-          <button id="btn-add-project" class="px-3 py-1.5 btn-primary rounded-xl font-semibold">新增</button>
+          <button id="btn-add-project" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">新增</button>
         </div>
-        <div id="manage-project-list" class="space-y-1"></div>
+        <div class="grid grid-cols-2 gap-1.5 items-center">
+          <div>
+            <span class="text-[11px] text-slate-400">開始日期（選填）</span>
+            <input type="date" id="new-project-start" class="w-full p-1.5 mt-0.5 text-xs">
+          </div>
+          <div>
+            <span class="text-[11px] text-slate-400">結束日期（選填）</span>
+            <input type="date" id="new-project-end" class="w-full p-1.5 mt-0.5 text-xs">
+          </div>
+        </div>
+        <div id="manage-project-list" class="space-y-1.5"></div>
       </div>
+
       <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2">
         <div class="font-bold">共同帳本（邀請另一半或家人 Google 帳號）</div>
         <div class="flex gap-1.5">
@@ -843,6 +864,8 @@
       "其他": ["薪水", "投資收益", "轉帳/調整", "未分類"]
     };
 
+    const PROJ_COLLAPSED_KEY = "mozeProjCollapsedV1";
+
     function generateSecureToken() {
       const arr = new Uint8Array(9);
       crypto.getRandomValues(arr);
@@ -866,7 +889,7 @@
     let hiddenAccounts = [];
     let portfolioByMonth = {};
     let categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
-    let projects = [];
+    let projects = []; // { name, budget, startDate?, endDate? }
     let presetCombos = [];
     let sharedBooks = [];
     let activeBookId = "personal";
@@ -875,6 +898,9 @@
     let forexRates = { JPY: 0.21, KRW: 0.024, USD: 32.2 };
     let unsubPersonalTx = null;
     let unsubSharedTx = null;
+    let projectCollapsed = (() => {
+      try { return localStorage.getItem(PROJ_COLLAPSED_KEY) !== "0"; } catch (e) { return true; }
+    })();
 
     function notifyRender() {
       window.dispatchEvent(new CustomEvent("finance:render"));
@@ -903,7 +929,6 @@
         }
         return true;
       },
-      // 若資產月份清單還沒有「本月」，自動補到本月（沿用上月快照，與「新增下一個月份」邏輯相同）
       ensureCurrentMonth: async () => {
         const months = globalData?.assets?.months;
         if (!Array.isArray(months) || !months.length) return false;
@@ -985,6 +1010,21 @@
       });
     });
 
+    // 記帳頁專案區塊收合切換
+    function syncProjectCollapseUI() {
+      const listEl = document.getElementById("project-budget-list");
+      const lblEl = document.getElementById("txt-project-toggle-label");
+      const chevEl = document.getElementById("ico-project-chevron");
+      if (listEl) listEl.classList.toggle("hidden", projectCollapsed);
+      if (lblEl) lblEl.textContent = projectCollapsed ? "展開" : "收合";
+      if (chevEl) chevEl.style.transform = projectCollapsed ? "" : "rotate(180deg)";
+    }
+    document.getElementById("btn-toggle-projects")?.addEventListener("click", () => {
+      projectCollapsed = !projectCollapsed;
+      try { localStorage.setItem(PROJ_COLLAPSED_KEY, projectCollapsed ? "1" : "0"); } catch (e) {}
+      syncProjectCollapseUI();
+    });
+
     function shiftMonth(delta) {
       const len = selectMonth.options.length;
       if (!len) return;
@@ -1043,7 +1083,6 @@
       } catch (e) {}
     }
 
-    // ===== 登入：Google / Apple / 電子郵件 =====
     const $auth = (id) => document.getElementById(id);
     function showAuthError(msg) { $auth("auth-info").classList.add("hidden"); const el = $auth("auth-error"); el.textContent = msg; el.classList.remove("hidden"); }
     function showAuthInfo(msg) { $auth("auth-error").classList.add("hidden"); const el = $auth("auth-info"); el.textContent = msg; el.classList.remove("hidden"); }
@@ -1125,11 +1164,12 @@
     document.getElementById("btn-logout").addEventListener("click", () => {
       if (unsubPersonalTx) unsubPersonalTx();
       if (unsubSharedTx) unsubSharedTx();
+      window.dispatchEvent(new CustomEvent("finance:logout"));
       signOut(auth);
     });
 
     onAuthStateChanged(auth, async (user) => {
-      if (window.__bootDone) window.__bootDone(); // 收到登入狀態 → 進度條衝到 100% 並淡出
+      if (window.__bootDone) window.__bootDone();
       if (user) {
         currentUser = user;
         document.getElementById("auth-screen").classList.add("hidden");
@@ -1138,7 +1178,6 @@
         window.dispatchEvent(new CustomEvent("finance:ready", { detail: { user } }));
         fetchExchangeRates().then(() => renderAll());
         await loadAllCloudData();
-        // 補齊本月欄位並直接停在「今天」的記帳頁
         try { await window.__FINANCE_APP__.ensureCurrentMonth(); } catch (e) {}
         window.__finDataReady = true;
         window.dispatchEvent(new CustomEvent("finance:dataReady"));
@@ -1147,6 +1186,7 @@
         }
       } else {
         currentUser = null;
+        window.dispatchEvent(new CustomEvent("finance:logout"));
         document.getElementById("auth-screen").classList.remove("hidden");
         document.getElementById("app").classList.add("hidden");
       }
@@ -1321,6 +1361,27 @@
       window.showToast("已新增月份 " + mName);
     });
 
+    function toIsoDayKey(d) {
+      return String(d || "").replace(/\//g, "-").trim();
+    }
+
+    function isTxInProjectRange(txDate, startDate, endDate) {
+      const d = toIsoDayKey(txDate);
+      if (!d) return !startDate && !endDate;
+      if (startDate && d < toIsoDayKey(startDate)) return false;
+      if (endDate && d > toIsoDayKey(endDate)) return false;
+      return true;
+    }
+
+    function formatProjectRangeLabel(p) {
+      const s = (p.startDate || "").trim();
+      const e = (p.endDate || "").trim();
+      if (s && e) return `${s} ~ ${e}`;
+      if (s) return `${s} 起`;
+      if (e) return `至 ${e}`;
+      return "不限日期";
+    }
+
     function renderAll() {
       const mIdx = parseInt(selectMonth.value || "0", 10);
       const isShared = activeBookId !== "personal";
@@ -1340,19 +1401,38 @@
       }
 
       const sourceList = isShared ? sharedTx : personalTx;
+      const projCard = document.getElementById("project-budget-card");
       const projBox = document.getElementById("project-budget-list");
-      projBox.innerHTML = "";
-      projects.forEach(p => {
-        const spent = sourceList
-          .filter(t => t.project === p.name && (t.type === "支出" || t.type === "退款"))
-          .reduce((s, t) => s + (t.type === "退款" ? -Math.abs(Number(t.amount || 0)) : Math.abs(Number(t.amount || 0))), 0);
-        const budget = Number(p.budget || 0);
-        const pct = budget > 0 ? Math.min(100, Math.round((spent / budget) * 100)) : 0;
-        const div = document.createElement("div");
-        div.className = "p-2 rounded-xl bg-slate-800/40 border text-xs space-y-1";
-        div.innerHTML = `<div class="flex justify-between font-semibold"><span>${window.esc(p.name)}</span><span>$${Math.round(spent).toLocaleString()} / $${Math.round(budget).toLocaleString()}</span></div><div class="w-full h-1.5 rounded-full bg-slate-700/50 overflow-hidden"><div class="h-full ${pct > 90 ? "bg-rose-500" : "bg-cyan-500"}" style="width:${pct}%"></div></div>`;
-        projBox.appendChild(div);
-      });
+      const projCnt = document.getElementById("txt-project-count");
+      if (projCard && projBox) {
+        if (!projects.length) {
+          projCard.classList.add("hidden");
+          projBox.innerHTML = "";
+        } else {
+          projCard.classList.remove("hidden");
+          if (projCnt) projCnt.textContent = `(${projects.length})`;
+          syncProjectCollapseUI();
+          projBox.innerHTML = "";
+          projects.forEach(p => {
+            const spent = sourceList
+              .filter(t => t.project === p.name && (t.type === "支出" || t.type === "退款") && isTxInProjectRange(t.date, p.startDate, p.endDate))
+              .reduce((s, t) => s + (t.type === "退款" ? -Math.abs(Number(t.amount || 0)) : Math.abs(Number(t.amount || 0))), 0);
+            const budget = Number(p.budget || 0);
+            const pct = budget > 0 ? Math.min(100, Math.round((spent / budget) * 100)) : 0;
+            const rangeText = formatProjectRangeLabel(p);
+            const div = document.createElement("div");
+            div.className = "p-2 rounded-xl bg-slate-800/40 border text-xs space-y-1";
+            div.innerHTML = `
+              <div class="flex justify-between items-baseline gap-1 font-semibold">
+                <span class="truncate">${window.esc(p.name)}</span>
+                <span class="shrink-0">$${Math.round(spent).toLocaleString()} / $${Math.round(budget).toLocaleString()}</span>
+              </div>
+              <div class="text-[11px] text-slate-400 truncate">${window.esc(rangeText)}</div>
+              <div class="w-full h-1.5 rounded-full bg-slate-700/50 overflow-hidden"><div class="h-full ${pct > 90 ? "bg-rose-500" : "bg-cyan-500"}" style="width:${pct}%"></div></div>`;
+            projBox.appendChild(div);
+          });
+        }
+      }
 
       const s = globalData?.salary || {};
       document.getElementById("txt-total-salary").textContent = Math.round(s.totalSalary?.[mIdx] || 0).toLocaleString();
@@ -1404,7 +1484,34 @@
       mSel.onchange = renderSubs; renderSubs();
 
       const pList = document.getElementById("manage-project-list");
-      pList.innerHTML = projects.map((p, idx) => `<div class="flex justify-between items-center py-1 border-b"><span>${window.esc(p.name)}（預算 $${Number(p.budget || 0).toLocaleString()}）</span><button data-pidx="${idx}" class="del-proj text-rose-400">刪除</button></div>`).join("") || `<div class="text-slate-400">尚無專案</div>`;
+      pList.innerHTML = projects.map((p, idx) => `
+        <div class="p-2 rounded-xl bg-slate-900/40 border space-y-1.5">
+          <div class="flex justify-between items-center gap-2">
+            <div>
+              <span class="font-bold">${window.esc(p.name)}</span>
+              <span class="text-slate-400 ml-1">（預算 $${Number(p.budget || 0).toLocaleString()} · ${window.esc(formatProjectRangeLabel(p))}）</span>
+            </div>
+            <button data-pidx="${idx}" class="del-proj text-rose-400 font-bold shrink-0">刪除</button>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <input type="date" data-pidx="${idx}" data-pf="startDate" value="${window.esc(p.startDate || "")}" class="proj-range-inp p-1 text-xs">
+            <input type="date" data-pidx="${idx}" data-pf="endDate" value="${window.esc(p.endDate || "")}" class="proj-range-inp p-1 text-xs">
+          </div>
+        </div>`).join("") || `<div class="text-slate-400">尚無專案</div>`;
+
+      pList.querySelectorAll(".proj-range-inp").forEach(inp => {
+        inp.addEventListener("change", async () => {
+          const idx = parseInt(inp.dataset.pidx, 10);
+          const field = inp.dataset.pf;
+          if (!projects[idx]) return;
+          projects[idx][field] = inp.value || "";
+          await savePreferences();
+          renderManageModal();
+          renderAll();
+          window.showToast("已更新專案區間");
+        });
+      });
+
       pList.querySelectorAll(".del-proj").forEach(b => {
         b.addEventListener("click", async () => { projects.splice(parseInt(b.dataset.pidx, 10), 1); await savePreferences(); renderManageModal(); renderAll(); });
       });
@@ -1442,9 +1549,17 @@
     document.getElementById("btn-add-project").addEventListener("click", async () => {
       const name = document.getElementById("new-project-name").value.trim();
       const budget = parseFloat(document.getElementById("new-project-budget").value) || 0;
+      const startDate = document.getElementById("new-project-start").value || "";
+      const endDate = document.getElementById("new-project-end").value || "";
       if (!name) return;
-      projects.push({ name, budget });
-      document.getElementById("new-project-name").value = ""; document.getElementById("new-project-budget").value = "";
+      if (startDate && endDate && startDate > endDate) {
+        return window.showToast("開始日期不能晚於結束日期", true);
+      }
+      projects.push({ name, budget, startDate, endDate });
+      document.getElementById("new-project-name").value = "";
+      document.getElementById("new-project-budget").value = "";
+      document.getElementById("new-project-start").value = "";
+      document.getElementById("new-project-end").value = "";
       await savePreferences(); renderManageModal(); renderAll(); window.showToast("已新增專案");
     });
     document.getElementById("btn-create-book").addEventListener("click", async () => {
@@ -1656,7 +1771,7 @@
     })();
   </script>
 
-  <script type="module" src="./stage3-addons.js?v=7"></script>
-  <script type="module" src="./quick-entry.js?v=9"></script>
+  <script type="module" src="./stage3-addons.js?v=8"></script>
+  <script type="module" src="./quick-entry.js?v=10"></script>
 </body>
 </html>

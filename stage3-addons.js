@@ -17,6 +17,43 @@ let pendingDrafts = [];
 let unsubDrafts = null;
 let stage3Booted = false;
 
+function ensurePhotoDbHandle() {
+  if (window.__PhotoDB) return window.__PhotoDB;
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    if (!window.indexedDB) return rej(new Error("此裝置不支援本機照片儲存庫"));
+    const r = indexedDB.open("financePhotosV1", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("photos");
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const run = async (mode, fn) => {
+    const database = await open();
+    return new Promise((res, rej) => {
+      const t = database.transaction("photos", mode);
+      const req = fn(t.objectStore("photos"));
+      t.oncomplete = () => res(req ? req.result : undefined);
+      t.onerror = t.onabort = () => rej(t.error);
+    });
+  };
+  window.__PhotoDB = {
+    put: (k, blob) => run("readwrite", st => st.put(blob, k)),
+    get: (k) => run("readonly", st => st.get(k)),
+    del: (k) => run("readwrite", st => st.delete(k)),
+    all: async () => {
+      const database = await open();
+      return new Promise((res, rej) => {
+        const t = database.transaction("photos", "readonly");
+        const st = t.objectStore("photos");
+        const kr = st.getAllKeys(), vr = st.getAll();
+        t.oncomplete = () => res(kr.result.map((k, i) => [k, vr.result[i]]));
+        t.onerror = t.onabort = () => rej(t.error);
+      });
+    }
+  };
+  return window.__PhotoDB;
+}
+
 function bootStage3() {
   if (stage3Booted) return;
   const state = window.__FINANCE_APP__?.getState?.();
@@ -28,6 +65,11 @@ function bootStage3() {
 
 window.addEventListener("finance:ready", bootStage3);
 window.addEventListener("finance:render", bootStage3);
+window.addEventListener("finance:logout", () => {
+  if (unsubDrafts) { unsubDrafts(); unsubDrafts = null; }
+  pendingDrafts = [];
+  stage3Booted = false;
+});
 bootStage3();
 
 async function initStage3(user) {
@@ -252,15 +294,25 @@ function renderDraftsModal() {
   }));
 }
 
+function getLatestSortedTxForDrafts(state) {
+  const isShared = state.activeBookId && state.activeBookId !== "personal";
+  const raw = Array.isArray(isShared ? state.sharedTx : state.personalTx) ? (isShared ? state.sharedTx : state.personalTx) : [];
+  return raw.slice().sort((a, b) => {
+    const ta = typeof a.ts === "number" ? a.ts : (Date.parse(`${String(a.date || "").replace(/-/g, "/")} ${a.time || "00:00"}`) || 0);
+    const tb = typeof b.ts === "number" ? b.ts : (Date.parse(`${String(b.date || "").replace(/-/g, "/")} ${b.time || "00:00"}`) || 0);
+    return tb - ta;
+  });
+}
+
 function openDraftEditor(draftId) {
   const draft = pendingDrafts.find(d => d.id === draftId);
   if (!draft) return;
-  const state = window.__FINANCE_APP__.getState();
+  const state = window.__FINANCE_APP__?.getState?.() || {};
   const sug = matchDraftRule(draft.rawText || "");
   const accs = (state.globalData?.assets?.accounts || []).map(a => a.name);
   if (!accs.includes("現金")) accs.unshift("現金");
   const mains = Object.keys(state.categories || {});
-  const candidates = (state.personalTx || []).slice(0, 40);
+  const candidates = getLatestSortedTxForDrafts(state).slice(0, 60);
 
   const box = document.getElementById("draft-editor-box");
   box.classList.remove("hidden");
@@ -286,11 +338,11 @@ function openDraftEditor(draftId) {
     </div>
     <button id="btn-confirm-draft-tx" class="w-full py-2.5 rounded-xl btn-primary font-bold">確認新增記帳並記憶規則</button>
     <div class="pt-2 border-t space-y-1.5">
-      <div class="text-slate-400">已手動記過？連結既有紀錄消除草稿：</div>
+      <div class="text-slate-400">已手動記過？連結既有紀錄消除草稿（最新 ${candidates.length} 筆）：</div>
       <div class="flex gap-1.5">
         <select id="ed-link-tx" class="flex-1 p-1.5">
           <option value="">選擇既有紀錄...</option>
-          ${candidates.map(c => `<option value="${c.id}">${escHtml(c.date)} · ${escHtml(c.name || c.subCat)} · $${Math.abs(c.amount)} (${escHtml(c.account)})</option>`).join("")}
+          ${candidates.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.date)} · ${escHtml(c.name || c.subCat)} · $${Math.abs(Number(c.amount || 0)).toLocaleString()} (${escHtml(c.account)})</option>`).join("")}
         </select>
         <button id="btn-link-draft-tx" class="px-3 py-1.5 rounded-xl btn-secondary font-semibold">連結消除</button>
       </div>
@@ -300,7 +352,7 @@ function openDraftEditor(draftId) {
   const mainSel = document.getElementById("ed-main");
   const subSel = document.getElementById("ed-sub");
   const syncSubs = () => {
-    const list = state.categories[mainSel.value] || ["一般"];
+    const list = (state.categories || {})[mainSel.value] || ["一般"];
     subSel.innerHTML = list.map(s => `<option value="${escHtml(s)}" ${s === sug.subCat ? "selected" : ""}>${escHtml(s)}</option>`).join("");
   };
   mainSel.onchange = syncSubs; syncSubs();
@@ -353,7 +405,6 @@ function openDraftEditor(draftId) {
   };
 }
 
-// 匯出 CSV（僅文字，不含照片）：讓使用者選「存到本機」或「分享／寄信」
 function openCsvExportChoice(blob, filename) {
   openExportChoice(blob, filename, {
     title: "匯出 CSV 備份",
@@ -402,12 +453,11 @@ function openExportChoice(blob, filename, opt = {}) {
         await navigator.share({ files: [file], title: filename, text: opt.title || filename });
         markDone(); close(); window.showToast("已開啟分享選單");
       } else {
-        // 不支援檔案分享的瀏覽器：先下載，再開啟郵件 App 請使用者附上剛下載的檔案
         downloadIt(); markDone(); close();
         window.location.href = `mailto:?subject=${encodeURIComponent("記帳備份 " + filename)}&body=${encodeURIComponent("請附上剛下載的檔案：" + filename)}`;
       }
     } catch (err) {
-      if (err && err.name === "AbortError") return; // 使用者取消分享
+      if (err && err.name === "AbortError") return;
       window.showToast("分享失敗，請改用「儲存到本機」", true);
     }
   };
@@ -657,30 +707,58 @@ function buildZip(files) {
   return new Blob([...parts, ...central, end.buffer], { type: "application/zip" });
 }
 
+async function inflateRawChunk(u8) {
+  if (typeof DecompressionStream !== "function") {
+    throw new Error("目前瀏覽器不支援 Deflate 壓縮格式，請改用未壓縮打包的 ZIP");
+  }
+  try {
+    const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch (err) {
+    throw new Error("ZIP 內含損毀或不相容的 Deflate 資料，請重新打包後再試");
+  }
+}
+
 async function readZip(file) {
+  if (!file || file.size < 22) throw new Error("檔案太小或不是有效的 zip 檔");
   const buf = await file.arrayBuffer();
   const dv = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder();
   let eocd = -1;
-  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) { if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; } }
-  if (eocd < 0) throw new Error("不是有效的 zip 檔");
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("找不到 ZIP 檔尾紀錄，請確認是否為標準 .zip 檔");
   const count = dv.getUint16(eocd + 10, true);
+  if (count === 0) throw new Error("這是一個空的 ZIP 壓縮檔，裡面沒有任何檔案");
   let p = dv.getUint32(eocd + 16, true);
   const out = [];
   for (let n = 0; n < count; n++) {
-    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    if (p + 46 > buf.byteLength || dv.getUint32(p, true) !== 0x02014b50) break;
     const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
     const nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
     const lho = dv.getUint32(p + 42, true);
     const name = dec.decode(u8.subarray(p + 46, p + 46 + nlen));
     p += 46 + nlen + elen + clen;
+    if (name.endsWith("/")) continue;
     const dStart = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
+    if (dStart + csize > buf.byteLength) continue;
     let data = u8.slice(dStart, dStart + csize);
     if (method === 8) {
-      data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
-    } else if (method !== 0) continue;
+      data = await inflateRawChunk(data);
+    } else if (method !== 0) {
+      continue;
+    }
     out.push({ name, data });
   }
+  if (!out.length) throw new Error("ZIP 內沒有可解壓縮的支援檔案");
   return out;
+}
+
+function extractPhotoKeyFromZipEntryName(entryName) {
+  const baseName = String(entryName || "").split(/[/\\]/).pop() || "";
+  const lastDot = baseName.lastIndexOf(".");
+  const stem = lastDot > 0 ? baseName.slice(0, lastDot) : baseName;
+  return stem.trim();
 }
 
 function ensureModal(id, html) {
@@ -698,6 +776,7 @@ function ensureModal(id, html) {
 }
 
 async function openPhotoModal() {
+  const photoDb = ensurePhotoDbHandle();
   const m = ensureModal("photo-modal", `
     <div class="flex justify-between items-center border-b pb-2.5">
       <h3 class="text-base font-bold flex items-center gap-1.5"><i data-lucide="images" class="w-4 h-4 text-pink-400"></i> 照片備份／還原</h3>
@@ -715,7 +794,7 @@ async function openPhotoModal() {
   m.classList.remove("hidden");
   const countEl = m.querySelector("#photo-count");
   const refreshCount = async () => {
-    try { const all = await window.__PhotoDB.all(); countEl.textContent = `這台裝置目前有 ${all.length} 張照片`; return all; }
+    try { const all = await photoDb.all(); countEl.textContent = `這台裝置目前有 ${all.length} 張照片`; return all; }
     catch (e) { countEl.textContent = "無法讀取本機照片（瀏覽器不支援或被封鎖）"; return []; }
   };
   await refreshCount();
@@ -737,14 +816,19 @@ async function openPhotoModal() {
     const msg = m.querySelector("#photo-import-msg");
     msg.textContent = "匯入中…";
     try {
+      const dbHandle = ensurePhotoDbHandle();
       const entries = await readZip(f);
       let n = 0;
       for (const en of entries) {
         if (!/\.(jpe?g|png|webp)$/i.test(en.name)) continue;
-        const key = en.name.split("/").pop().replace(/\.[^.]+$/, "");
+        const key = extractPhotoKeyFromZipEntryName(en.name);
         if (!key) continue;
-        await window.__PhotoDB.put(key, new Blob([en.data], { type: "image/jpeg" }));
+        await dbHandle.put(key, new Blob([en.data], { type: "image/jpeg" }));
         n++;
+      }
+      if (!n) {
+        msg.textContent = "ZIP 內找不到支援的照片檔（.jpg / .jpeg / .png / .webp）";
+        return;
       }
       msg.textContent = `已匯入 ${n} 張照片`;
       window.showToast(`已還原 ${n} 張照片`);
@@ -776,9 +860,10 @@ function toIso(y, m, d) {
   y = Number(y); if (y < 1911) y += 1911;
   return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
-const DATE_RE = /(\d{2,4})\s*[\/\-.年]\s*(\d{1,2})\s*[\/\-.月]\s*(\d{1,2})/;
-const DATE8_RE = /\b(20\d{2})(\d{2})(\d{2})\b/;
-const INV_RE = /\b([A-Za-z]{2})[- ]?(\d{8})\b/;
+// 優先比對帶分隔符日期（含民國年如 115/12/02），避免純數字被 8 碼誤抓
+const DATE_RE = /(?:^|[^\d])(\d{2,4})\s*[\/\-.年]\s*(\d{1,2})\s*[\/\-.月]\s*(\d{1,2})(?!\d)/;
+const DATE8_RE = /(?:^|[^\d])((?:19|20)\d{2})(\d{2})(\d{2})(?!\d)/;
+const INV_RE = /(?:^|[^A-Za-z])([A-Za-z]{2})[- ]?(\d{8})(?!\d)/;
 
 function parseInvoices(text) {
   const lines = String(text || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
@@ -806,12 +891,24 @@ function parseInvoices(text) {
       store = map.store >= 0 ? (cells[map.store] || "") : "";
     } else {
       let rest = lines[i];
-      const dm = rest.match(DATE_RE) || rest.match(DATE8_RE);
-      if (dm) { date = toIso(dm[1], dm[2], dm[3]); rest = rest.replace(dm[0], " "); }
+      // 1. 先抽離發票號碼，避免字尾數字干擾數值比對
       const im = rest.match(INV_RE);
-      if (im) { no = (im[1] + im[2]).toUpperCase(); rest = rest.replace(im[0], " "); }
+      if (im) {
+        no = (im[1] + im[2]).toUpperCase();
+        rest = rest.replace(im[0], " ");
+      }
+      // 2. 優先抓帶分隔符日期（如 115/12/02、2026-12-02），再抓 8 碼西元日期
+      const dm = rest.match(DATE_RE) || rest.match(DATE8_RE);
+      if (dm) {
+        date = toIso(dm[1], dm[2], dm[3]);
+        rest = rest.replace(dm[0], " ");
+      }
+      // 3. 抓金額數字
       const nums = rest.match(/\d[\d,]*(?:\.\d+)?/g) || [];
-      if (nums.length) { amount = parseFloat(nums[nums.length - 1].replace(/,/g, "")); rest = rest.replace(nums[nums.length - 1], " "); }
+      if (nums.length) {
+        amount = parseFloat(nums[nums.length - 1].replace(/,/g, ""));
+        rest = rest.replace(nums[nums.length - 1], " ");
+      }
       store = rest.split(/[,\t|]+/).map(x => x.trim()).filter(x => x && !/^\d+$/.test(x)).sort((a, b) => b.length - a.length)[0] || "";
     }
     if (!date || isNaN(amount) || amount <= 0) continue;
@@ -852,7 +949,7 @@ function openInvoiceModal() {
       <button data-close aria-label="關閉視窗" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
     </div>
     <p class="text-slate-400">貼上或選擇發票明細（日期、金額，有發票號碼與店家更好），App 會比對你已記的帳，找出「有發票但沒記帳」。比對只在這台裝置進行。</p>
-    <textarea id="inv-text" rows="5" class="w-full p-2" placeholder="例：2026/11/30,7-ELEVEN,250,AB12345678"></textarea>
+    <textarea id="inv-text" rows="5" class="w-full p-2" placeholder="例：115/12/02,7-ELEVEN,250,AB12345678"></textarea>
     <input type="file" id="inv-file" accept=".csv,.txt,text/csv,text/plain" class="w-full p-2">
     <button id="inv-run" class="w-full py-2.5 rounded-xl btn-primary font-bold">解析並對帳</button>
     <div id="inv-result" class="space-y-2"></div>`);
@@ -860,20 +957,35 @@ function openInvoiceModal() {
   m.classList.remove("hidden");
   const textEl = m.querySelector("#inv-text"), resEl = m.querySelector("#inv-result");
 
-  m.querySelector("#inv-file").onchange = async (e) => {
-    const f = e.target.files && e.target.files[0];
-    if (!f) return;
-    textEl.value = await f.text();
-  };
-
-  m.querySelector("#inv-run").onclick = () => {
+  const runComparison = () => {
     const invoices = parseInvoices(textEl.value);
-    if (!invoices.length) { resEl.innerHTML = `<div class="text-rose-400">解析不到任何發票，請確認每筆有日期與金額。</div>`; return; }
+    if (!invoices.length) {
+      resEl.innerHTML = `<div class="text-rose-400">解析不到任何發票，請確認每筆有日期與金額。</div>`;
+      return;
+    }
     const state = window.__FINANCE_APP__.getState();
     const isShared = state.activeBookId !== "personal";
     const list = isShared ? state.sharedTx : state.personalTx;
     const { matched, unmatched } = matchInvoices(invoices, list || []);
     const e = window.esc, fmt = (n) => Math.round(n).toLocaleString();
+
+    const bindSingleInvoice = async (item) => {
+      if (!item?.inv?.no || !item?.tx?.id) return;
+      const uid = auth.currentUser?.uid;
+      if (!uid) return;
+      try {
+        const ref = isShared
+          ? doc(db, "sharedBooks", state.activeBookId, "transactions", item.tx.id)
+          : doc(db, "users", uid, "transactions", item.tx.id);
+        await updateDoc(ref, { invoiceNo: item.inv.no });
+        item.tx.invoiceNo = item.inv.no;
+        item.how = "已綁定發票";
+        window.showToast(`已綁定發票 ${item.inv.no}`);
+        runComparison();
+      } catch (err) {
+        window.showToast("綁定發票失敗，請稍後再試", true);
+      }
+    };
 
     resEl.innerHTML = `
       <div class="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-1.5">
@@ -885,13 +997,21 @@ function openInvoiceModal() {
           </div>`).join("") || `<div class="text-emerald-400">全部發票都有對應的記帳 🎉</div>`}
       </div>
       <div class="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-1.5">
-        <div class="flex items-center justify-between"><div class="font-bold text-emerald-400">已對上記帳（${matched.length}）</div>
-          ${matched.some(x => x.inv.no && x.tx.invoiceNo !== x.inv.no) ? `<button id="inv-bind-all" class="px-2.5 py-1 rounded-lg btn-secondary font-bold">全部綁定發票號碼</button>` : ""}</div>
-        ${matched.map(x => `
-          <div class="py-1 border-b last:border-0">
-            <div class="font-semibold truncate">${e(x.tx.name || x.tx.subCat || x.tx.mainCat || "")} · NT$ ${fmt(Math.abs(Number(x.tx.amount || 0)))}</div>
-            <div class="text-slate-400">${e(x.inv.date)} ${e(x.inv.no)} · ${e(x.how)}</div>
-          </div>`).join("") || `<div class="text-slate-400">沒有對上的項目</div>`}
+        <div class="flex items-center justify-between gap-2">
+          <div class="font-bold text-emerald-400">已對上記帳（${matched.length}）</div>
+          ${matched.some(x => x.inv.no && x.tx.invoiceNo !== x.inv.no) ? `<button id="inv-bind-all" class="px-2.5 py-1 rounded-lg btn-secondary font-bold">全部綁定發票號碼</button>` : ""}
+        </div>
+        ${matched.map((x, idx) => {
+          const canBind = !!(x.inv.no && x.tx.invoiceNo !== x.inv.no);
+          return `
+          <div class="flex items-center justify-between gap-2 py-1 border-b last:border-0">
+            <div class="min-w-0">
+              <div class="font-semibold truncate">${e(x.tx.name || x.tx.subCat || x.tx.mainCat || "")} · NT$ ${fmt(Math.abs(Number(x.tx.amount || 0)))}</div>
+              <div class="text-slate-400">${e(x.inv.date)} ${e(x.inv.no)} · <span class="${x.tx.invoiceNo ? "text-emerald-400 font-semibold" : ""}">${e(x.tx.invoiceNo ? "已綁定發票" : x.how)}</span></div>
+            </div>
+            ${canBind ? `<button data-bind-one="${idx}" class="shrink-0 px-2 py-1 rounded-lg btn-secondary font-bold">綁定</button>` : ""}
+          </div>`;
+        }).join("") || `<div class="text-slate-400">沒有對上的項目</div>`}
       </div>`;
 
     resEl.querySelectorAll("[data-fill]").forEach(btn => {
@@ -901,20 +1021,37 @@ function openInvoiceModal() {
         window.__openQuickSheet?.(null, { type: "支出", amount: inv.amount, name: inv.store || "", date: inv.date, invoiceNo: inv.no });
       };
     });
+
+    resEl.querySelectorAll("[data-bind-one]").forEach(btn => {
+      btn.onclick = () => bindSingleInvoice(matched[parseInt(btn.dataset.bind-one, 10)]);
+    });
+
     const bindAll = resEl.querySelector("#inv-bind-all");
     if (bindAll) bindAll.onclick = async () => {
-      const uid = auth.currentUser.uid;
+      const uid = auth.currentUser?.uid;
+      if (!uid) return;
       let n = 0;
       for (const x of matched) {
         if (!x.inv.no || x.tx.invoiceNo === x.inv.no) continue;
         try {
           const ref = isShared ? doc(db, "sharedBooks", state.activeBookId, "transactions", x.tx.id) : doc(db, "users", uid, "transactions", x.tx.id);
           await updateDoc(ref, { invoiceNo: x.inv.no });
+          x.tx.invoiceNo = x.inv.no;
+          x.how = "已綁定發票";
           n++;
         } catch (err) {}
       }
       window.showToast(`已綁定 ${n} 筆發票號碼`);
-      bindAll.remove();
+      runComparison();
     };
   };
+
+  m.querySelector("#inv-file").onchange = async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    textEl.value = await f.text();
+    runComparison();
+  };
+
+  m.querySelector("#inv-run").onclick = runComparison;
 }

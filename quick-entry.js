@@ -19,9 +19,9 @@ const PhotoDB = (() => {
     r.onerror = () => rej(r.error);
   }));
   const run = async (mode, fn) => {
-    const db = await open();
+    const database = await open();
     return new Promise((res, rej) => {
-      const t = db.transaction("photos", mode);
+      const t = database.transaction("photos", mode);
       const req = fn(t.objectStore("photos"));
       t.oncomplete = () => res(req ? req.result : undefined);
       t.onerror = t.onabort = () => rej(t.error);
@@ -32,9 +32,9 @@ const PhotoDB = (() => {
     get: (k) => run("readonly", st => st.get(k)),
     del: (k) => run("readwrite", st => st.delete(k)),
     all: async () => {
-      const db = await open();
+      const database = await open();
       return new Promise((res, rej) => {
-        const t = db.transaction("photos", "readonly");
+        const t = database.transaction("photos", "readonly");
         const st = t.objectStore("photos");
         const kr = st.getAllKeys(), vr = st.getAll();
         t.oncomplete = () => res(kr.result.map((k, i) => [k, vr.result[i]]));
@@ -65,6 +65,57 @@ let pendingPhotoBlob = null;
 let pendingPhotoRemoved = false;
 let pendingPhotoUrl = "";
 const photoUrlCache = new Map();
+const MAX_PHOTO_CACHE = 40;
+
+function revokePhotoUrlById(id) {
+  const u = photoUrlCache.get(id);
+  if (u) {
+    try { URL.revokeObjectURL(u); } catch (e) {}
+    photoUrlCache.delete(id);
+  }
+}
+
+function prunePhotoUrlCache(keepIds = null) {
+  if (keepIds) {
+    for (const [k, u] of photoUrlCache.entries()) {
+      if (!keepIds.has(k)) {
+        try { URL.revokeObjectURL(u); } catch (e) {}
+        photoUrlCache.delete(k);
+      }
+    }
+  }
+  while (photoUrlCache.size > MAX_PHOTO_CACHE) {
+    const oldestKey = photoUrlCache.keys().next().value;
+    revokePhotoUrlById(oldestKey);
+  }
+}
+
+function clearAllPhotoUrlCache() {
+  for (const [, u] of photoUrlCache.entries()) {
+    try { URL.revokeObjectURL(u); } catch (e) {}
+  }
+  photoUrlCache.clear();
+  if (pendingPhotoUrl) {
+    try { URL.revokeObjectURL(pendingPhotoUrl); } catch (e) {}
+    pendingPhotoUrl = "";
+  }
+}
+
+function renderInvoiceBadge() {
+  const box = document.getElementById("qe-invoice-badge-wrap");
+  if (!box) return;
+  if (!pendingInvoiceNo) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    return;
+  }
+  box.classList.remove("hidden");
+  box.innerHTML = `<span class="qe-inv-badge"><span>🧾 發票 ${esc(pendingInvoiceNo)}</span><button type="button" id="qe-inv-clear" aria-label="清除發票號碼">×</button></span>`;
+  box.querySelector("#qe-inv-clear")?.addEventListener("click", () => {
+    pendingInvoiceNo = "";
+    renderInvoiceBadge();
+  });
+}
 
 function resetPhotoUI() {
   pendingPhotoBlob = null; pendingPhotoRemoved = false;
@@ -96,7 +147,11 @@ async function hydratePhotoBadge(wrap, tx) {
   if (!url) {
     try {
       const blob = await PhotoDB.get(tx.id);
-      if (blob) { url = URL.createObjectURL(blob); photoUrlCache.set(tx.id, url); }
+      if (blob) {
+        url = URL.createObjectURL(blob);
+        photoUrlCache.set(tx.id, url);
+        prunePhotoUrlCache();
+      }
     } catch (e) {}
   }
   if (url) {
@@ -123,9 +178,8 @@ let searchQuery = "";
 let recentCats = [];
 let lastCatAccMap = {};
 
-// MOZE 風格日期檢視狀態
-let ledgerViewMode = "day"; // "day" | "month"
-let calendarExpanded = false; // false = 顯示所選日期所屬週列, true = 展開整月曆
+let ledgerViewMode = "day";
+let calendarExpanded = false;
 let selectedIsoDay = formatIsoDate(new Date());
 
 const DEFAULT_PRESETS = [
@@ -141,7 +195,6 @@ const CAT_COLORS = {
 };
 
 const AUTO_CAT_PALETTE = ["#f97316","#0ea5e9","#ec4899","#8b5cf6","#14b8a6","#ef4444","#6366f1","#eab308","#10b981","#3b82f6","#f43f5e","#a855f7","#06b6d4","#84cc16","#d946ef","#fb923c"];
-// 自訂主類別（不在預設色票內）依名稱穩定配色，避免全部變同一個灰色
 function catColor(name) {
   if (name && CAT_COLORS[name]) return CAT_COLORS[name];
   if (!name) return "#64748b";
@@ -230,148 +283,6 @@ function getPresetsList() {
   return (st?.presetCombos && st.presetCombos.length) ? st.presetCombos : DEFAULT_PRESETS;
 }
 
-function injectEnhancedStyles() {
-  if (document.getElementById("qe-enhanced-style")) return;
-  const style = document.createElement("style");
-  style.id = "qe-enhanced-style";
-  style.textContent = `
-    #qe-center-fan-btn {
-      width: 48px; height: 42px; border-radius: 16px;
-      display: inline-flex; align-items: center; justify-content: center;
-      background: var(--soft-dark-accent); color: #f8fafc;
-      border: 1px solid rgba(125, 211, 252, 0.35);
-      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.24);
-      transition: transform .18s ease;
-      flex-shrink: 0;
-    }
-    #qe-center-fan-btn.active { transform: rotate(45deg); }
-
-    #qe-fan-backdrop {
-      position: fixed; inset: 0; z-index: 38;
-      background: rgba(15, 23, 42, 0.24);
-      opacity: 0; pointer-events: none; transition: opacity .18s ease;
-    }
-    #qe-fan-backdrop.open { opacity: 1; pointer-events: auto; }
-
-    #qe-fan-layer {
-      position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 42px);
-      width: 0; height: 0; z-index: 42; pointer-events: none;
-    }
-    .qe-fan-node {
-      position: absolute; left: 0; top: 0; padding: 8px 13px; border-radius: 999px;
-      display: inline-flex; align-items: center; justify-content: center;
-      font-size: 13px; font-weight: 800; line-height: 1.1; color: #f8fafc;
-      background: linear-gradient(135deg, #2b384e, #3b4d6b);
-      border: 1px solid rgba(148, 163, 184, 0.45);
-      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.30);
-      opacity: 0; pointer-events: none; white-space: nowrap;
-      transform: translate(-50%, -50%) scale(0.5);
-      transition: transform .22s cubic-bezier(.18, .9, .28, 1.12), opacity .15s ease;
-    }
-    #qe-fan-layer.open .qe-fan-node {
-      opacity: 1; pointer-events: auto;
-      transform: translate(calc(-50% + var(--fx)), calc(-50% + var(--fy))) scale(1);
-    }
-    .qe-fan-node.is-more { background: var(--soft-dark-accent); }
-
-    #qe-center-fan-btn { touch-action: none; -webkit-user-select: none; user-select: none; }
-    #qe-fan-layer.open .qe-fan-node.qe-sub {
-      opacity: 0; pointer-events: none;
-      transform: translate(calc(-50% + var(--fx) * .55), calc(-50% + var(--fy) * .55)) scale(.6);
-    }
-    #qe-fan-layer.open .qe-fan-node.qe-sub.in {
-      opacity: 1; pointer-events: auto;
-      transform: translate(calc(-50% + var(--fx)), calc(-50% + var(--fy))) scale(1);
-    }
-    #qe-fan-layer.open .qe-fan-node.is-hot,
-    #qe-fan-layer.open .qe-fan-node.qe-sub.in.is-hot {
-      transform: translate(calc(-50% + var(--fx)), calc(-50% + var(--fy))) scale(1.16);
-      z-index: 2;
-    }
-    .qe-fan-node.is-hot {
-      background: var(--cc, #0d8a80); color: #fff; border-color: transparent;
-      box-shadow: 0 12px 26px -6px var(--cc, rgba(14, 116, 144, .6));
-    }
-    .qe-fan-node.is-parent { box-shadow: 0 0 0 2px var(--cc, #0d8a80), 0 10px 24px -8px rgba(15, 23, 42, .35); }
-    #qe-fan-svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-    #qe-fan-svg path {
-      fill: none; stroke: var(--cc, #0d8a80); stroke-width: 3.5; stroke-linecap: round;
-      stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0;
-      filter: drop-shadow(0 0 5px var(--cc, #0d8a80));
-      transition: stroke-dashoffset .22s ease, opacity .12s ease;
-    }
-    #qe-fan-svg path.on { stroke-dashoffset: 0; opacity: .95; }
-    #qe-fan-hint {
-      position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 410px);
-      transform: translateX(-50%); z-index: 43; pointer-events: none;
-      padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap;
-      color: var(--ink); background: var(--glass-strong); border: 1px solid var(--card-border);
-      box-shadow: 0 8px 22px -8px rgba(15, 23, 42, .35);
-      opacity: 0; transition: opacity .15s ease;
-    }
-    #qe-fan-hint.show { opacity: 1; }
-
-    .cal-day-btn {
-      position: relative;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      height: 34px; border-radius: 10px; font-weight: 700; color: var(--ink);
-    }
-    .cal-day-btn.other-month { color: var(--ink-4); opacity: 0.55; }
-    .cal-day-btn.selected {
-      background: var(--btn-pri-bg); color: #ffffff !important; opacity: 1;
-      box-shadow: 0 2px 8px rgba(37,99,94,.25);
-    }
-    .cal-day-dot {
-      width: 4px; height: 4px; border-radius: 999px;
-      background: var(--accent); margin-top: 1px;
-    }
-    .cal-day-btn.selected .cal-day-dot { background: #ffffff; }
-
-    .qe-sheet {
-      background-color: var(--glass-strong);
-      -webkit-backdrop-filter: blur(36px) saturate(180%); backdrop-filter: blur(36px) saturate(180%);
-      border: 1px solid var(--card-border);
-      border-radius: 1.85rem 1.85rem 0 0;
-      animation: qeUp .24s cubic-bezier(.2,.9,.25,1);
-      padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);
-      overflow-x: hidden;
-      max-width: 100%;
-    }
-    @media (min-width: 640px) { .qe-sheet { border-radius: 1.85rem; } }
-    @keyframes qeUp { from { transform: translateY(32px); opacity: 0; } to { transform: none; opacity: 1; } }
-
-    .qe-date-input {
-      min-width: 0 !important;
-      max-width: 100% !important;
-      flex: 1 1 0;
-      font-size: 14px !important;
-      padding: 6px 8px !important;
-    }
-
-    .qe-key-btn {
-      background-color: var(--btn-sec-bg); color: var(--ink);
-      border: 1px solid var(--btn-sec-border);
-      font-weight: 800; font-size: 17px; min-height: 46px;
-    }
-
-    .swipe-row-wrap { position: relative; overflow: hidden; border-radius: 14px; }
-    .swipe-action-bg {
-      position: absolute; inset: 0; z-index: 1;
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 0 14px; font-size: 13px; font-weight: 800;
-      opacity: 0; transition: opacity .15s ease;
-      background: linear-gradient(90deg, rgba(56,189,248,.18), rgba(251,113,133,.20));
-    }
-    .swipe-row-wrap.swiping .swipe-action-bg { opacity: 1; }
-    .swipe-row-content {
-      position: relative; z-index: 2;
-      background-color: var(--glass-flat); border: 1px solid var(--line);
-      border-radius: 14px; transition: transform .18s ease; touch-action: pan-y;
-    }
-  `;
-  document.head.appendChild(style);
-}
-
 function parseYmKeyFromLabel(monthStr) {
   const parts = String(monthStr || "").split("/");
   if (parts.length < 2) return "";
@@ -398,7 +309,6 @@ function txToTimestamp(tx) {
   return isNaN(parsed) ? 0 : parsed;
 }
 
-// ===== 淨資產：資產頁與統計頁共用的計算 =====
 function getFxInfo(name = "", fxRates) {
   const r = fxRates || { JPY: 0.21, KRW: 0.024, USD: 32.2 };
   if (name.includes("日幣") || name.includes("JPY")) return { cur: "JPY", sym: "¥", rate: r.JPY };
@@ -415,7 +325,6 @@ function accountKind(acc) {
     isSpecial: (acc.name === "國泰嚕哪基金" || acc.name === "彰化銀行(房貸)")
   };
 }
-// 單一月份的淨資產（現值計）= 非證券帳戶 + 證券現值；含當月記帳流水與外幣匯率。
 function computeNetWorthForMonth(state, mIdx, monthStr) {
   const liveMap = computeLiveAccountBalances(state, mIdx, monthStr);
   const fxRates = state.forexRates;
@@ -479,7 +388,6 @@ function computeLiveAccountBalances(state, mIdx, monthStr) {
   return baseMap;
 }
 
-// 取得目前選擇月份對應的西元年月（例如 2026-11）
 function getActiveYearMonth(monthStr, monthAll) {
   const parts = String(monthStr || "").split("/");
   if (parts.length === 2) {
@@ -500,17 +408,20 @@ function getActiveYearMonth(monthStr, monthAll) {
   return { year: now.getFullYear(), month: now.getMonth() + 1, prefix: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}` };
 }
 
+function alignSelectedDayToMonth(ymObj, monthAll) {
+  if (!selectedIsoDay.startsWith(ymObj.prefix)) {
+    const matchTx = monthAll.find(t => normalizeIsoDate(t.date).startsWith(ymObj.prefix));
+    selectedIsoDay = matchTx ? normalizeIsoDate(matchTx.date) : `${ymObj.prefix}-01`;
+  }
+}
+
 function renderMozeCalendar(ymObj, monthAll) {
   const gridEl = document.getElementById("moze-calendar-grid");
   const titleEl = document.getElementById("txt-selected-day-title");
   const chevEl = document.getElementById("ico-cal-chevron");
   if (!gridEl || !titleEl) return;
 
-  // 若目前選定的日期不在當前月份，自動對齊該月有資料的最新一天或當月 1 號
-  if (!selectedIsoDay.startsWith(ymObj.prefix)) {
-    const matchTx = monthAll.find(t => normalizeIsoDate(t.date).startsWith(ymObj.prefix));
-    selectedIsoDay = matchTx ? normalizeIsoDate(matchTx.date) : `${ymObj.prefix}-01`;
-  }
+  alignSelectedDayToMonth(ymObj, monthAll);
 
   titleEl.textContent = ledgerViewMode === "month" ? `${ymObj.prefix}（整月）` : selectedIsoDay;
   if (chevEl) chevEl.style.transform = calendarExpanded ? "rotate(180deg)" : "";
@@ -600,8 +511,8 @@ function patchLedgerAndBalances() {
 
   const monthAll = sourceList.filter(tx => !targetYm || parseYmKeyFromDateStr(tx.date) === targetYm);
   const ymObj = getActiveYearMonth(monthStr, monthAll);
+  alignSelectedDayToMonth(ymObj, monthAll);
 
-  // 頂部固定總欄顯示本月總支出 / 收入 / 結餘
   let expSum = 0, incSum = 0;
   monthAll.forEach(tx => {
     const amt = Math.abs(Number(tx.amount || 0));
@@ -627,9 +538,11 @@ function patchLedgerAndBalances() {
     if (ledgerViewMode === "day" && normalizeIsoDate(tx.date) !== selectedIsoDay) return false;
     if (activeTypeFilter !== "ALL" && tx.type !== activeTypeFilter) return false;
     if (!kw) return true;
-    const hay = `${tx.name || ""} ${tx.mainCat || ""} ${tx.subCat || ""} ${tx.merchant || ""} ${tx.account || ""} ${tx.tags || ""}`.toLowerCase();
+    const hay = `${tx.name || ""} ${tx.mainCat || ""} ${tx.subCat || ""} ${tx.merchant || ""} ${tx.account || ""} ${tx.tags || ""} ${tx.invoiceNo || ""}`.toLowerCase();
     return hay.includes(kw);
   });
+
+  prunePhotoUrlCache(new Set(filtered.filter(t => t.hasPhoto).map(t => t.id)));
 
   const cntEl = document.getElementById("txt-tx-count");
   if (cntEl) cntEl.textContent = `${filtered.length} 筆`;
@@ -720,7 +633,7 @@ function patchLedgerAndBalances() {
               const bookId = state.activeBookId;
               if (isShared) await deleteDoc(doc(db, "sharedBooks", bookId, "transactions", tx.id));
               else await deleteDoc(doc(db, "users", uid, "transactions", tx.id));
-              if (tx.hasPhoto) { PhotoDB.del(tx.id).catch(() => {}); photoUrlCache.delete(tx.id); }
+              if (tx.hasPhoto) { PhotoDB.del(tx.id).catch(() => {}); revokePhotoUrlById(tx.id); }
 
               window.showToast("已刪除紀錄", false, async () => {
                 if (isShared) await addDoc(collection(db, "sharedBooks", bookId, "transactions"), backupCopy);
@@ -742,7 +655,6 @@ function patchLedgerAndBalances() {
     }
   }
 
-  // 帳戶即時餘額計算
   const liveMap = computeLiveAccountBalances(state, mIdx, monthStr);
   const fxRates = state.forexRates || { JPY: 0.21, KRW: 0.024, USD: 32.2 };
   const getFx = (name = "") => getFxInfo(name, fxRates);
@@ -908,7 +820,6 @@ function renderStatisticsCharts(state, monthAll, mIdx) {
   </div>`;
 
   const accs = state.globalData?.assets?.accounts || [];
-  // 與「資產頁」同一套算法（含當月流水、外幣匯率、證券現值）；該月完全沒有快照才顯示「未填」
   const nwSeries = recentMonths.map((mLabel, idx) => {
     const realIdx = sliceStart + idx;
     const hasSnapshot = accs.some(a => Number(a.values?.[realIdx] || 0) !== 0);
@@ -1012,17 +923,14 @@ function getTopFanItems() {
   return top5;
 }
 
-// ===== 扇形記帳（多層）：按住 ＋ → 滑到主類別 → 滑到子類別 → 放開記帳 =====
-// 也支援「點選」：點主類別展開子類別，再點一次主類別 = 用預設子類別
-let fanDrag = null;     // { sx, sy, moved, long }
-let fanExpanded = null; // 已展開子類別的主類別節點
-let fanHotMain = null;  // 手指目前所在的主類別節點
-let fanHotSub = null;   // 手指目前所在的子類別節點
-let fanOriginX = 0;     // 扇形圓心（＋ 按鈕中心）的 x 座標
+let fanDrag = null;
+let fanExpanded = null;
+let fanHotMain = null;
+let fanHotSub = null;
+let fanOriginX = 0;
 const FAN_RING_R = [196, 258, 320];
 const FAN_NODE_W = 84, FAN_NODE_H = 40;
 
-// 在多圈弧線上自動挑「不重疊、不出界」的位置，優先靠近父類別方向
 function fanSubLayout(count, parentDeg, vw, originX) {
   const ox = originX || vw / 2;
   const minFx = -(ox - 46), maxFx = vw - ox - 46;
@@ -1049,7 +957,6 @@ function fanSubLayout(count, parentDeg, vw, originX) {
     if (chosen.some(o => hit(c, o))) continue;
     chosen.push(c);
   }
-  // 由內圈到外圈、由左到右，對應子類別順序
   chosen.sort((x, y) => x.ri - y.ri || x.deg - y.deg);
   return chosen.map((c, i) => ({ i, fx: c.fx, fy: c.fy }));
 }
@@ -1077,13 +984,12 @@ function fanSetLine(id, a, b, color) {
   el.style.setProperty("--cc", color || "#0d8a80");
   if (el._key !== key) {
     el.classList.remove("on");
-    void el.getBoundingClientRect(); // 重新播放「畫線」動畫
+    void el.getBoundingClientRect();
     el._key = key;
   }
   el.classList.add("on");
 }
 
-// 分支線：＋ 按鈕 → 目前的主類別 →（目前的子類別）
 function updateFanLines() {
   const stemNode = fanHotMain || fanExpanded;
   const color = stemNode && stemNode._item && !stemNode._item.isMore ? (catColor(stemNode._item.mainCat)) : null;
@@ -1208,7 +1114,7 @@ function fanDragRelease() {
   if (!d || !d.long || !fanOpen) return;
   if (fanHotSub && fanExpanded) { fanCommit(fanExpanded._item, fanHotSub._sub); return; }
   if (fanHotMain) { fanCommit(fanHotMain._item); return; }
-  if (d.moved) closeFanMenu(); // 滑到空白處放開 = 取消
+  if (d.moved) closeFanMenu();
 }
 
 function openFanMenu() {
@@ -1223,7 +1129,6 @@ function openFanMenu() {
   fanLayer.innerHTML = '<svg id="qe-fan-svg" aria-hidden="true"><path id="qe-line-stem" pathLength="1"></path><path id="qe-line-sub" pathLength="1"></path></svg>';
   fanExpanded = null; fanHotMain = null; fanHotSub = null;
 
-  // 讓扇形圓心剛好落在 ＋ 按鈕中心，連線才會從按鈕長出來
   const br = btn ? btn.getBoundingClientRect() : null;
   if (br && br.width) {
     fanOriginX = br.left + br.width / 2;
@@ -1277,7 +1182,6 @@ function closeFanMenu() {
 function buildQuickEntryUI() {
   if (document.getElementById("qe-modal")) return;
 
-  // MOZE 日曆展開 / 單日整月切換 / 今天按鈕
   document.getElementById("btn-toggle-calendar")?.addEventListener("click", () => {
     calendarExpanded = !calendarExpanded;
     patchLedgerAndBalances();
@@ -1389,6 +1293,7 @@ function buildQuickEntryUI() {
         <div class="min-w-0 flex-1">
           <div class="text-xs font-bold text-cyan-400 truncate" id="qe-sel-summary">支出 · 飲食 · 午餐</div>
           <input type="text" id="qe-name-input" class="mt-1 px-2.5 py-1 w-full" placeholder="備註名稱（可選）">
+          <div id="qe-invoice-badge-wrap" class="hidden mt-1"></div>
         </div>
         <div class="text-right shrink-0">
           <div class="text-xs font-bold text-slate-400" id="qe-cur-label">TWD</div>
@@ -1418,9 +1323,9 @@ function buildQuickEntryUI() {
 
       <div id="qe-advanced-panel" class="hidden p-2 rounded-2xl bg-slate-800/40 border space-y-1.5">
         <div class="grid grid-cols-3 gap-1.5">
-          <select id="qe-proj-sel" aria-label="專案" class="w-full p-1.5 min-w-0"></select>
-          <input type="number" inputmode="decimal" id="qe-fee-inp" aria-label="手續費" class="w-full p-1.5 min-w-0" placeholder="手續費">
-          <input type="text" id="qe-tags-inp" aria-label="標籤" class="w-full p-1.5 min-w-0" placeholder="#標籤">
+          <select id="qe-proj-sel" aria-label="專案" class="w-full min-w-0"></select>
+          <input type="number" inputmode="decimal" id="qe-fee-inp" aria-label="手續費" class="w-full min-w-0" placeholder="手續費">
+          <input type="text" id="qe-tags-inp" aria-label="標籤" class="w-full min-w-0" placeholder="#標籤">
         </div>
         <button id="qe-save-combo-btn" class="w-full py-1.5 rounded-xl btn-secondary font-semibold">存為雲端常用組合</button>
       </div>
@@ -1573,7 +1478,9 @@ function openQuickSheet(editTx, presetSeed) {
 
   const dateInp = document.getElementById("qe-date-inp");
   dateInp.value = normalizeDateForInput(editTx?.date || presetSeed?.date);
-  pendingInvoiceNo = (!editTx && presetSeed?.invoiceNo) ? presetSeed.invoiceNo : "";
+  pendingInvoiceNo = (!editTx && presetSeed?.invoiceNo) ? String(presetSeed.invoiceNo).trim() : "";
+  renderInvoiceBadge();
+
   document.getElementById("qe-date-today").className = `px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0 ${dateInp.value === formatIsoDate(new Date()) ? "btn-primary" : "btn-secondary"}`;
   document.getElementById("qe-date-yest").className = `px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0 ${dateInp.value === formatIsoDate(new Date(Date.now() - 86400000)) ? "btn-primary" : "btn-secondary"}`;
 
@@ -1649,7 +1556,6 @@ function renderCategoryChips() {
 
   const subs = cats[selectedMainCat] || ["一般"];
   if (!subs.includes(selectedSubCat)) selectedSubCat = subs[0] || "一般";
-  // 子類別列整排套用所屬主類別色系，一眼看出目前在哪個大類底下
   sRow.style.setProperty("--cc", catColor(selectedMainCat));
   sRow.classList.add("qe-sub-row");
   sRow.innerHTML = subs.map((sub, i) => `
@@ -1800,14 +1706,15 @@ async function commitQuickTx(keepOpen) {
 
   if (savedTxId) {
     try {
-      if (pendingPhotoBlob) { await PhotoDB.put(savedTxId, pendingPhotoBlob); photoUrlCache.delete(savedTxId); }
-      else if (pendingPhotoRemoved) { await PhotoDB.del(savedTxId); photoUrlCache.delete(savedTxId); }
+      if (pendingPhotoBlob) { await PhotoDB.put(savedTxId, pendingPhotoBlob); revokePhotoUrlById(savedTxId); }
+      else if (pendingPhotoRemoved) { await PhotoDB.del(savedTxId); revokePhotoUrlById(savedTxId); }
     } catch (e) {
       window.showToast("記帳已儲存，但照片存入本機失敗（可能儲存空間不足）", true);
     }
   }
   resetPhotoUI();
   pendingInvoiceNo = "";
+  renderInvoiceBadge();
 
   window.showToast(`已儲存 ${currentType} $${amt.toLocaleString()}`);
 
@@ -1821,12 +1728,9 @@ async function commitQuickTx(keepOpen) {
 }
 
 loadLocalMeta();
-injectEnhancedStyles();
 
-// 回到「今天」：切到當月 + 單日檢視 + 選中今天
 window.__openQuickSheet = (tx, seed) => openQuickSheet(tx, seed);
 
-// 首頁 = 「記帳」分頁 + 今天的單日明細
 function goHome() {
   const ledgerTab = document.querySelector('nav .tabbar-item[data-tab="tab-ledger"]');
   if (ledgerTab && !ledgerTab.classList.contains("active")) ledgerTab.click();
@@ -1847,7 +1751,6 @@ document.addEventListener("visibilitychange", () => {
   const today = formatIsoDate(new Date());
   const awayMs = lastHiddenAt ? Date.now() - lastHiddenAt : 0;
   const sheetOpen = !document.getElementById("qe-modal")?.classList.contains("hidden") && !!document.getElementById("qe-modal");
-  // 跨日，或離開超過 10 分鐘再回來 → 自動回到今天
   if (qeBooted && !sheetOpen && (today !== lastTodayStamp || awayMs > 10 * 60 * 1000)) goHome();
   lastTodayStamp = today;
 });
@@ -1863,10 +1766,17 @@ function bootQuickEntry() {
 }
 
 window.addEventListener("finance:ready", bootQuickEntry);
-// 雲端資料（月份清單）載入完成後，再跳到今天，避免一開始月份還沒就緒而停在舊月份
 window.addEventListener("finance:dataReady", () => { bootQuickEntry(); goHome(); });
+window.addEventListener("finance:monthChanged", () => {
+  bootQuickEntry();
+  patchLedgerAndBalances();
+});
 window.addEventListener("finance:render", () => {
   bootQuickEntry();
   patchLedgerAndBalances();
 });
-bootQuickEntry();
+window.addEventListener("finance:logout", () => {
+  clearAllPhotoUrlCache();
+  qeBooted = false;
+});
+bootQuickEntry();
