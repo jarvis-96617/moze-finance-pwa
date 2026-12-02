@@ -177,7 +177,17 @@
     }
     body input, body select, body textarea {
       font-size: 16px;
+      min-width: 0;
+      max-width: 100%;
       border-radius:11px; color:var(--ink); background-color:var(--input-bg); border:1px solid var(--input-border);
+    }
+    body input[type="date"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      min-width: 0;
+      font-size: 13px;
+      padding: 6px 8px;
     }
     body input:focus, body select:focus, body textarea:focus { outline:none; box-shadow:0 0 0 3px var(--tint-accent-b); }
 
@@ -219,6 +229,7 @@
       -webkit-backdrop-filter:blur(32px) saturate(170%); backdrop-filter:blur(32px) saturate(170%);
       border-radius:1.75rem 1.75rem 0 0; animation:sheetUp .24s cubic-bezier(.2,.9,.25,1);
       padding-bottom:calc(env(safe-area-inset-bottom,0px) + 1.25rem);
+      overflow-x: hidden;
     }
     @media (min-width:640px) { .modal-sheet { border-radius:1.75rem; } }
 
@@ -693,68 +704,75 @@
 
   <!-- 管理中心彈窗 -->
   <div id="manage-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="modal-sheet w-full max-w-lg p-5 space-y-4 max-h-[90vh] overflow-y-auto text-xs">
+    <div class="modal-sheet w-full max-w-lg p-4 space-y-3.5 max-h-[90vh] overflow-y-auto text-xs">
       <div class="flex justify-between items-center border-b pb-2.5">
         <h3 class="text-base font-bold">分類・專案・共同帳本・設定</h3>
         <button aria-label="關閉視窗" onclick="document.getElementById('manage-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
-      <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2">
+
+      <!-- 自訂類別 -->
+      <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2 min-w-0">
         <div class="font-bold">自訂類別（新增 / 刪除）</div>
-        <div class="flex gap-1.5">
-          <input type="text" id="new-main-cat" class="flex-1 p-2" placeholder="新主類別名稱">
-          <button id="btn-add-main-cat" class="px-3 py-1.5 btn-primary rounded-xl font-semibold">新增主類</button>
+        <div class="flex gap-1.5 min-w-0">
+          <input type="text" id="new-main-cat" class="flex-1 min-w-0 p-2" placeholder="新主類別名稱">
+          <button id="btn-add-main-cat" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">新增主類</button>
         </div>
-        <div class="flex gap-1.5">
-          <select id="manage-main-cat-select" aria-label="選擇主類別" class="p-2"></select>
-          <input type="text" id="new-sub-cat" class="flex-1 p-2" placeholder="新子類別名稱">
-          <button id="btn-add-sub-cat" class="px-3 py-1.5 btn-primary rounded-xl font-semibold">新增子類</button>
-          <button id="btn-del-main-cat" class="px-2.5 py-1.5 btn-secondary rounded-xl text-rose-400">刪主類</button>
+        <div class="flex gap-1.5 min-w-0">
+          <select id="manage-main-cat-select" aria-label="選擇主類別" class="flex-1 min-w-0 p-2"></select>
+          <button id="btn-del-main-cat" class="px-3 py-1.5 btn-secondary rounded-xl text-rose-400 font-semibold shrink-0">刪主類</button>
+        </div>
+        <div class="flex gap-1.5 min-w-0">
+          <input type="text" id="new-sub-cat" class="flex-1 min-w-0 p-2" placeholder="新子類別名稱">
+          <button id="btn-add-sub-cat" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">新增子類</button>
         </div>
         <div id="sub-cat-chips" class="flex flex-wrap gap-1.5 pt-1"></div>
       </div>
 
       <!-- 專案與預算管理（支援起訖日期區間） -->
-      <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2">
+      <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2 min-w-0">
         <div class="font-bold">專案與預算管理（日期區間可選填，留空則不限日期）</div>
-        <div class="flex gap-1.5">
-          <input type="text" id="new-project-name" class="flex-1 p-2" placeholder="專案名稱（如：京阪行）">
-          <input type="number" inputmode="decimal" id="new-project-budget" class="w-28 p-2" placeholder="預算金額">
-          <button id="btn-add-project" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">新增</button>
+        <div class="grid grid-cols-2 gap-1.5 min-w-0">
+          <input type="text" id="new-project-name" class="w-full min-w-0 p-2" placeholder="專案名稱（如：京阪行）">
+          <input type="number" inputmode="decimal" id="new-project-budget" class="w-full min-w-0 p-2" placeholder="預算金額">
         </div>
-        <div class="grid grid-cols-2 gap-1.5 items-center">
-          <div>
-            <span class="text-[11px] text-slate-400">開始日期（選填）</span>
-            <input type="date" id="new-project-start" class="w-full p-1.5 mt-0.5 text-xs">
+        <div class="grid grid-cols-2 gap-1.5 items-center min-w-0">
+          <div class="min-w-0">
+            <span class="text-[11px] text-slate-400 block mb-0.5">開始日期（選填）</span>
+            <input type="date" id="new-project-start" class="w-full min-w-0">
           </div>
-          <div>
-            <span class="text-[11px] text-slate-400">結束日期（選填）</span>
-            <input type="date" id="new-project-end" class="w-full p-1.5 mt-0.5 text-xs">
+          <div class="min-w-0">
+            <span class="text-[11px] text-slate-400 block mb-0.5">結束日期（選填）</span>
+            <input type="date" id="new-project-end" class="w-full min-w-0">
           </div>
         </div>
-        <div id="manage-project-list" class="space-y-1.5"></div>
+        <button id="btn-add-project" class="w-full py-2 btn-primary rounded-xl font-bold">新增專案</button>
+        <div id="manage-project-list" class="space-y-1.5 pt-1"></div>
       </div>
 
-      <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2">
+      <!-- 共同帳本 -->
+      <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2 min-w-0">
         <div class="font-bold">共同帳本（邀請另一半或家人 Google 帳號）</div>
-        <div class="flex gap-1.5">
-          <input type="text" id="new-book-title" class="flex-1 p-2" placeholder="共同帳本名稱">
-          <button id="btn-create-book" class="px-3 py-1.5 btn-primary rounded-xl font-semibold">建立帳本</button>
+        <div class="flex gap-1.5 min-w-0">
+          <input type="text" id="new-book-title" class="flex-1 min-w-0 p-2" placeholder="共同帳本名稱">
+          <button id="btn-create-book" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">建立帳本</button>
         </div>
-        <div class="flex gap-1.5">
-          <select id="invite-book-select" aria-label="選擇共同帳本" class="p-2"></select>
-          <input type="email" id="invite-member-email" class="flex-1 p-2" placeholder="輸入對方 Google Email">
-          <button id="btn-invite-member" class="px-3 py-1.5 btn-primary rounded-xl font-semibold">發送邀請</button>
+        <div class="flex gap-1.5 min-w-0">
+          <select id="invite-book-select" aria-label="選擇共同帳本" class="w-28 min-w-0 p-2"></select>
+          <input type="email" id="invite-member-email" class="flex-1 min-w-0 p-2" placeholder="輸入對方 Google Email">
+          <button id="btn-invite-member" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">邀請</button>
         </div>
         <div id="my-shared-books-list" class="text-slate-400 space-y-1"></div>
       </div>
-      <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2">
+
+      <!-- GAS 與 Token -->
+      <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2 min-w-0">
         <div class="font-bold">個人 Google Sheet (GAS) 與 iOS 捷徑設定</div>
-        <div><span class="text-slate-400">個人 GAS 網址（免用 Sheet 同步者可留空）</span><input type="url" id="cfg-gas-url" class="w-full p-2 mt-1" placeholder="https://script.google.com/macros/s/.../exec"></div>
+        <div><span class="text-slate-400">個人 GAS 網址（免用 Sheet 同步者可留空）</span><input type="url" id="cfg-gas-url" class="w-full min-w-0 p-2 mt-1" placeholder="https://script.google.com/macros/s/.../exec"></div>
         <div>
           <span class="text-slate-400">iOS 捷徑專屬 Token</span>
-          <div class="flex gap-1.5 mt-1">
-            <input type="text" id="cfg-shortcut-token" class="flex-1 p-2 font-mono" readonly>
-            <button id="btn-gen-token" class="px-2.5 py-1.5 btn-secondary rounded-xl">重新產生</button>
+          <div class="flex gap-1.5 mt-1 min-w-0">
+            <input type="text" id="cfg-shortcut-token" class="flex-1 min-w-0 p-2 font-mono" readonly>
+            <button id="btn-gen-token" class="px-2.5 py-1.5 btn-secondary rounded-xl shrink-0">重新產生</button>
           </div>
           <div class="text-xs text-slate-400 mt-1 break-all" id="cfg-uid-display"></div>
         </div>
@@ -770,10 +788,10 @@
         <h3 class="text-base font-bold" id="stock-modal-title">證券持股管理</h3>
         <button aria-label="關閉視窗" onclick="document.getElementById('stock-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
-      <div class="flex gap-2 text-xs">
-        <input type="text" id="new-stock-ticker" class="flex-1 p-2 uppercase" placeholder="代號如 2330, 00878">
-        <select id="new-stock-target-acc" aria-label="選擇證券帳戶" class="p-2"><option value="國泰證券">國泰證券</option><option value="國泰借券">國泰借券</option><option value="永豐證券">永豐證券</option></select>
-        <button id="btn-add-stock-item" class="px-3 py-1.5 btn-primary rounded-xl font-semibold">新增</button>
+      <div class="flex gap-2 text-xs min-w-0">
+        <input type="text" id="new-stock-ticker" class="flex-1 min-w-0 p-2 uppercase" placeholder="代號如 2330, 00878">
+        <select id="new-stock-target-acc" aria-label="選擇證券帳戶" class="p-2 shrink-0"><option value="國泰證券">國泰證券</option><option value="國泰借券">國泰借券</option><option value="永豐證券">永豐證券</option></select>
+        <button id="btn-add-stock-item" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">新增</button>
       </div>
       <div id="stock-inputs-container" class="space-y-2 text-xs"></div>
       <div class="text-xs font-bold" id="calc-stock-summary"></div>
@@ -889,7 +907,7 @@
     let hiddenAccounts = [];
     let portfolioByMonth = {};
     let categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
-    let projects = []; // { name, budget, startDate?, endDate? }
+    let projects = [];
     let presetCombos = [];
     let sharedBooks = [];
     let activeBookId = "personal";
@@ -1010,7 +1028,6 @@
       });
     });
 
-    // 記帳頁專案區塊收合切換
     function syncProjectCollapseUI() {
       const listEl = document.getElementById("project-budget-list");
       const lblEl = document.getElementById("txt-project-toggle-label");
@@ -1485,17 +1502,17 @@
 
       const pList = document.getElementById("manage-project-list");
       pList.innerHTML = projects.map((p, idx) => `
-        <div class="p-2 rounded-xl bg-slate-900/40 border space-y-1.5">
+        <div class="p-2 rounded-xl bg-slate-900/40 border space-y-1.5 min-w-0">
           <div class="flex justify-between items-center gap-2">
-            <div>
+            <div class="min-w-0">
               <span class="font-bold">${window.esc(p.name)}</span>
               <span class="text-slate-400 ml-1">（預算 $${Number(p.budget || 0).toLocaleString()} · ${window.esc(formatProjectRangeLabel(p))}）</span>
             </div>
             <button data-pidx="${idx}" class="del-proj text-rose-400 font-bold shrink-0">刪除</button>
           </div>
-          <div class="grid grid-cols-2 gap-1.5">
-            <input type="date" data-pidx="${idx}" data-pf="startDate" value="${window.esc(p.startDate || "")}" class="proj-range-inp p-1 text-xs">
-            <input type="date" data-pidx="${idx}" data-pf="endDate" value="${window.esc(p.endDate || "")}" class="proj-range-inp p-1 text-xs">
+          <div class="grid grid-cols-2 gap-1.5 min-w-0">
+            <input type="date" data-pidx="${idx}" data-pf="startDate" value="${window.esc(p.startDate || "")}" class="proj-range-inp w-full min-w-0">
+            <input type="date" data-pidx="${idx}" data-pf="endDate" value="${window.esc(p.endDate || "")}" class="proj-range-inp w-full min-w-0">
           </div>
         </div>`).join("") || `<div class="text-slate-400">尚無專案</div>`;
 
