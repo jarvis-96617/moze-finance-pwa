@@ -1487,6 +1487,7 @@
           deleteDoc(doc(db, "users", uid, "settings", "preferences")),
           deleteDoc(doc(db, "users", uid, "profile", "info"))
         ]);
+        try { if (window.__PhotoDB) { const allP = await window.__PhotoDB.all(); for (const [k] of allP) await window.__PhotoDB.del(k); } } catch (e) {}
         await deleteUser(currentUser);
         document.getElementById("delete-account-modal").classList.add("hidden");
         window.showToast("帳號與雲端資料已永久刪除");
