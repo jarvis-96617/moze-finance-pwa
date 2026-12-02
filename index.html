@@ -327,9 +327,6 @@
         <button id="btn-login" type="button" class="w-full py-3 px-4 btn-primary font-semibold rounded-2xl flex items-center justify-center gap-3">
           <i data-lucide="lock" class="w-5 h-5"></i><span>使用 Google 帳號登入</span>
         </button>
-        <button id="btn-login-apple" type="button" class="w-full py-3 px-4 font-semibold rounded-2xl flex items-center justify-center gap-3" style="background:#fff;color:#000">
-          <i data-lucide="apple" class="w-5 h-5"></i><span>使用 Apple 登入</span>
-        </button>
       </div>
 
       <div class="flex items-center gap-3 text-xs text-slate-400">
@@ -1006,7 +1003,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-app.js";
     import {
-      getAuth, signInWithPopup, signInWithRedirect, GoogleAuthProvider, OAuthProvider, onAuthStateChanged, signOut,
+      getAuth, signInWithPopup, signInWithRedirect, GoogleAuthProvider, onAuthStateChanged, signOut,
       signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, deleteUser
     } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-auth.js";
     import {
@@ -1062,9 +1059,6 @@
       localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
     });
     const provider = new GoogleAuthProvider();
-    const appleProvider = new OAuthProvider("apple.com");
-    appleProvider.addScope("email");
-    appleProvider.addScope("name");
 
     let currentUser = null;
     let userProfile = { gasUrl: "", shortcutToken: "" };
@@ -1627,14 +1621,14 @@
         case "auth/invalid-email": return "電子郵件格式不正確";
         case "auth/missing-password": return "請輸入密碼";
         case "auth/weak-password": return "密碼強度不足，請至少 6 碼";
-        case "auth/email-already-in-use": return "這個信箱已註冊過，請直接登入（或改用原本的登入方式）";
+        case "auth/email-already-in-use": return "這個信箱已註冊過，請直接登入（或改用 Google 登入）";
         case "auth/user-not-found":
         case "auth/wrong-password":
         case "auth/invalid-credential":
         case "auth/invalid-login-credentials": return "帳號或密碼錯誤";
         case "auth/too-many-requests": return "嘗試次數過多，請稍後再試";
         case "auth/network-request-failed": return "網路連線失敗，請檢查網路後再試";
-        case "auth/account-exists-with-different-credential": return "此信箱已用其他方式註冊，請改用原本的登入方式";
+        case "auth/account-exists-with-different-credential": return "此信箱已用 Google 註冊，請改用 Google 登入";
         case "auth/operation-not-allowed": return "此登入方式尚未在 Firebase 後台啟用";
         case "auth/popup-closed-by-user":
         case "auth/cancelled-popup-request": return "";
@@ -1654,7 +1648,6 @@
       }
     }
     $auth("btn-login").addEventListener("click", () => socialSignIn(provider));
-    $auth("btn-login-apple").addEventListener("click", () => socialSignIn(appleProvider));
 
     let authMode = "login";
     function applyAuthMode() {
