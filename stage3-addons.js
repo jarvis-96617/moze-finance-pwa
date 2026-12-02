@@ -121,7 +121,7 @@ function checkPeriodicBackupReminder() {
   ledgerSec.insertBefore(banner, ledgerSec.firstChild);
 
   document.getElementById("btn-do-periodic-backup").addEventListener("click", () => {
-    document.getElementById("btn-export-moze-csv")?.click();
+    document.getElementById("btn-export-csv")?.click();
     localStorage.setItem(BACKUP_META_KEY, new Date().toISOString());
     banner.remove();
     window.showToast("已產出 CSV，請選擇存入您的雲端硬碟");
@@ -154,18 +154,21 @@ function injectStage3Modals() {
   <div id="csv-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="modal-sheet w-full max-w-lg p-5 space-y-3 max-h-[92vh] overflow-y-auto text-xs">
       <div class="flex justify-between items-center border-b pb-2.5">
-        <h3 class="text-base font-bold flex items-center gap-1.5"><i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-400"></i> MOZE 4.0 CSV 轉移與備份</h3>
+        <h3 class="text-base font-bold flex items-center gap-1.5"><i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-400"></i> CSV 轉移與備份</h3>
         <button aria-label="關閉視窗" onclick="document.getElementById('csv-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
 
       <div class="p-3 rounded-2xl bg-slate-800/50 border space-y-2">
-        <div class="font-bold text-emerald-400">一、匯出標準 MOZE 4.0 格式 CSV</div>
-        <p class="text-slate-400">產出標準 16 欄位 UTF-8 CSV（僅文字，不含照片），匯出時可選「存到本機」或「分享／寄信」。</p>
-        <button id="btn-export-moze-csv" class="w-full py-2.5 rounded-xl btn-secondary font-bold">下載 MOZE 格式 CSV 備份</button>
+        <div class="font-bold text-emerald-400">一、匯出標準 16 欄位 CSV 與範本</div>
+        <p class="text-slate-400">產出標準 16 欄位 UTF-8 CSV（僅文字，不含照片），匯出時可選「存到本機」或「分享／寄信」，也可先下載範本查看格式。</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-export-csv" class="w-full py-2.5 rounded-xl btn-secondary font-bold">下載 CSV 備份</button>
+          <button id="btn-download-csv-template" class="w-full py-2.5 rounded-xl btn-secondary font-bold">下載 CSV 範本</button>
+        </div>
       </div>
 
       <div class="p-3 rounded-2xl bg-slate-800/50 border space-y-2.5">
-        <div class="font-bold text-cyan-400">二、無痛匯入 MOZE 4.0 歷史 CSV</div>
+        <div class="font-bold text-cyan-400">二、匯入歷史 CSV</div>
         <p class="text-slate-400">支援 UTF-8 / Big5 編碼與 16 欄位解析，自動略過重複紀錄並可依紀錄計算各帳戶餘額。</p>
         <input type="file" id="inp-moze-csv" accept=".csv,text/csv" class="w-full p-2">
         <div class="flex flex-col gap-1.5">
@@ -174,7 +177,7 @@ function injectStage3Modals() {
           <label class="flex items-center gap-2"><input type="checkbox" id="chk-csv-recalc-bal" checked> <span>依全部紀錄加總（含初始金額）更新當月帳戶餘額</span></label>
         </div>
         <div id="csv-preview-box" class="hidden p-2.5 rounded-xl bg-slate-900/60 border space-y-1.5"></div>
-        <button id="btn-run-csv-import" disabled class="w-full py-2.5 rounded-xl btn-primary font-bold disabled:opacity-40">請先選擇 MOZE CSV 檔案</button>
+        <button id="btn-run-csv-import" disabled class="w-full py-2.5 rounded-xl btn-primary font-bold disabled:opacity-40">請先選擇 CSV 檔案</button>
       </div>
     </div>
   </div>
@@ -405,12 +408,12 @@ function openDraftEditor(draftId) {
   };
 }
 
-function openCsvExportChoice(blob, filename) {
+function openCsvExportChoice(blob, filename, noteText = "CSV 只包含文字資料，不含記帳照片（照片僅存在各自裝置本機）。", markBackup = true) {
   openExportChoice(blob, filename, {
-    title: "匯出 CSV 備份",
-    note: "CSV 只包含文字資料，不含記帳照片（照片僅存在各自裝置本機）。",
+    title: "匯出 CSV 檔案",
+    note: noteText,
     mime: "text/csv",
-    onDone: () => localStorage.setItem(BACKUP_META_KEY, new Date().toISOString())
+    onDone: markBackup ? () => localStorage.setItem(BACKUP_META_KEY, new Date().toISOString()) : null
   });
 }
 
@@ -463,25 +466,44 @@ function openExportChoice(blob, filename, opt = {}) {
   };
 }
 
+const CSV_HEADERS = ["帳戶", "幣種", "記錄類型", "主類別", "子類別", "金額", "手續費", "折扣", "名稱", "商家", "日期", "時間", "專案", "描述", "標籤", "對象"];
+
+function toCsvLine(cols) {
+  return cols.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",");
+}
+
 let parsedCsvRecords = [];
 function bindCsvEvents() {
-  document.getElementById("btn-export-moze-csv").addEventListener("click", () => {
+  document.getElementById("btn-export-csv").addEventListener("click", () => {
     const state = window.__FINANCE_APP__.getState();
     const list = state.activeBookId === "personal" ? state.personalTx : state.sharedTx;
-    const headers = ["帳戶", "幣種", "記錄類型", "主類別", "子類別", "金額", "手續費", "折扣", "名稱", "商家", "日期", "時間", "專案", "描述", "標籤", "對象"];
-    const rows = [headers.join(",")];
+    const rows = [CSV_HEADERS.join(",")];
     list.forEach(tx => {
       const isNeg = (tx.type === "支出" || tx.type === "轉出" || tx.type === "應付款項");
       const signedAmt = isNeg ? -Math.abs(Number(tx.amount || 0)) : Math.abs(Number(tx.amount || 0));
-      const cols = [
+      rows.push(toCsvLine([
         tx.account || "", tx.currency || "TWD", tx.type || "支出", tx.mainCat || "", tx.subCat || "", signedAmt,
         tx.fee || 0, tx.discount || 0, tx.name || "", tx.merchant || "", tx.date || "", tx.time || "09:00",
         tx.project || "", tx.note || "", tx.tags || "", tx.counterparty || ""
-      ].map(v => `"${String(v).replace(/"/g, '""')}"`);
-      rows.push(cols.join(","));
+      ]));
     });
     const blob = new Blob(["\uFEFF" + rows.join("\n")], { type: "text/csv;charset=utf-8;" });
-    openCsvExportChoice(blob, `MOZE_${new Date().toISOString().slice(0, 10)}.csv`);
+    openCsvExportChoice(blob, `記帳備份_${new Date().toISOString().slice(0, 10)}.csv`);
+  });
+
+  document.getElementById("btn-download-csv-template").addEventListener("click", () => {
+    const sampleRows = [
+      CSV_HEADERS.join(","),
+      toCsvLine(["現金", "TWD", "支出", "飲食", "午餐", -120, 0, 0, "排骨便當", "自助餐", "2026-12-02", "12:15", "", "範例支出列", "#午餐", ""]),
+      toCsvLine(["薪轉戶", "TWD", "收入", "其他", "薪水", 45000, 0, 0, "12月薪資", "", "2026-12-05", "09:00", "", "範例收入列", "", ""])
+    ];
+    const blob = new Blob(["\uFEFF" + sampleRows.join("\n")], { type: "text/csv;charset=utf-8;" });
+    openCsvExportChoice(
+      blob,
+      "記帳匯入範本.csv",
+      "內含 16 欄位表頭與 2 筆範例列（支出為負數、收入為正數），填妥後即可在下方「匯入歷史 CSV」上傳。",
+      false
+    );
   });
 
   document.getElementById("inp-moze-csv").addEventListener("change", async (e) => {
@@ -498,7 +520,7 @@ function bindCsvEvents() {
       merch: h.indexOf("商家"), date: h.indexOf("日期"), time: h.indexOf("時間"),
       proj: h.indexOf("專案"), note: h.indexOf("描述"), tags: h.indexOf("標籤"), obj: h.indexOf("對象")
     };
-    if (idx.acc < 0 || idx.amt < 0) return alert("找不到 MOZE CSV 的「帳戶」或「金額」欄位");
+    if (idx.acc < 0 || idx.amt < 0) return alert("找不到 CSV 的「帳戶」或「金額」欄位，可先下載 CSV 範本參考");
 
     parsedCsvRecords = [];
     const accBalances = {};
@@ -860,7 +882,6 @@ function toIso(y, m, d) {
   y = Number(y); if (y < 1911) y += 1911;
   return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
-// 優先比對帶分隔符日期（含民國年如 115/12/02），避免純數字被 8 碼誤抓
 const DATE_RE = /(?:^|[^\d])(\d{2,4})\s*[\/\-.年]\s*(\d{1,2})\s*[\/\-.月]\s*(\d{1,2})(?!\d)/;
 const DATE8_RE = /(?:^|[^\d])((?:19|20)\d{2})(\d{2})(\d{2})(?!\d)/;
 const INV_RE = /(?:^|[^A-Za-z])([A-Za-z]{2})[- ]?(\d{8})(?!\d)/;
@@ -891,19 +912,16 @@ function parseInvoices(text) {
       store = map.store >= 0 ? (cells[map.store] || "") : "";
     } else {
       let rest = lines[i];
-      // 1. 先抽離發票號碼，避免字尾數字干擾數值比對
       const im = rest.match(INV_RE);
       if (im) {
         no = (im[1] + im[2]).toUpperCase();
         rest = rest.replace(im[0], " ");
       }
-      // 2. 優先抓帶分隔符日期（如 115/12/02、2026-12-02），再抓 8 碼西元日期
       const dm = rest.match(DATE_RE) || rest.match(DATE8_RE);
       if (dm) {
         date = toIso(dm[1], dm[2], dm[3]);
         rest = rest.replace(dm[0], " ");
       }
-      // 3. 抓金額數字
       const nums = rest.match(/\d[\d,]*(?:\.\d+)?/g) || [];
       if (nums.length) {
         amount = parseFloat(nums[nums.length - 1].replace(/,/g, ""));
@@ -1023,7 +1041,7 @@ function openInvoiceModal() {
     });
 
     resEl.querySelectorAll("[data-bind-one]").forEach(btn => {
-      btn.onclick = () => bindSingleInvoice(matched[parseInt(btn.dataset.bind-one, 10)]);
+      btn.onclick = () => bindSingleInvoice(matched[parseInt(btn.dataset.bindOne, 10)]);
     });
 
     const bindAll = resEl.querySelector("#inv-bind-all");

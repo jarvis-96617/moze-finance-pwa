@@ -265,7 +265,7 @@
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=6">
+  <link rel="stylesheet" href="modern-theme.css?v=7">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
@@ -622,7 +622,7 @@
         <div class="glass-card p-3 space-y-1.5">
           <div class="text-xs font-bold text-slate-400 uppercase px-1">資料與備份</div>
           <button id="more-open-csv" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
-            <span class="flex items-center gap-2.5"><i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-400"></i> MOZE 4.0 CSV 匯入 / 匯出備份</span>
+            <span class="flex items-center gap-2.5"><i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-400"></i> CSV 匯入 / 匯出備份</span>
             <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
           </button>
           <button id="more-open-invoice" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
@@ -759,11 +759,11 @@
         </div>
 
         <div id="new-proj-range-wrap" class="hidden grid grid-cols-2 gap-2 items-center min-w-0">
-          <div class="min-w-0 overflow-hidden">
+          <div class="proj-date-cell">
             <span class="text-[11px] text-slate-400 block mb-0.5">開始日期（留空不限）</span>
             <input type="date" id="new-project-start">
           </div>
-          <div class="min-w-0 overflow-hidden">
+          <div class="proj-date-cell">
             <span class="text-[11px] text-slate-400 block mb-0.5">結束日期（留空不限）</span>
             <input type="date" id="new-project-end">
           </div>
@@ -782,7 +782,7 @@
         </div>
         <div class="flex gap-1.5 min-w-0">
           <select id="invite-book-select" aria-label="選擇共同帳本" class="w-28 min-w-0 p-2"></select>
-          <input type="email" id="invite-member-email" class="flex-1 min-w-0 p-2" placeholder="對方 Google Email">
+          <input type="email" id="invite-member-email" class="flex-1 min-w-0 p-2" placeholder="輸入對方 Google Email">
           <button id="btn-invite-member" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">邀請</button>
         </div>
         <div id="my-shared-books-list" class="text-slate-400 space-y-1"></div>
@@ -1402,7 +1402,6 @@
       window.showToast("已新增月份 " + mName);
     });
 
-    // ===== 專案週期與日期區間計算（每月第 1～28 天） =====
     function buildAnchorDayOptionsHtml(selectedDay = 1, withPrefix = false) {
       let html = "";
       for (let d = 1; d <= 28; d++) {
@@ -1557,7 +1556,6 @@
       notifyRender();
     }
 
-    // 初始化「新增專案」的每月第 1～28 天下拉選單
     const newAnchorSel = document.getElementById("new-project-anchor-day");
     if (newAnchorSel) newAnchorSel.innerHTML = buildAnchorDayOptionsHtml(1, false);
 
@@ -1631,11 +1629,11 @@
             </div>
           ` : "") : `
             <div class="grid grid-cols-2 gap-2 min-w-0">
-              <div class="min-w-0 overflow-hidden">
+              <div class="proj-date-cell">
                 <span class="text-[10px] text-slate-400 block mb-0.5">開始日期</span>
                 <input type="date" data-pidx="${idx}" data-pf="startDate" value="${window.esc(p.startDate || "")}" class="proj-edit-ctrl">
               </div>
-              <div class="min-w-0 overflow-hidden">
+              <div class="proj-date-cell">
                 <span class="text-[10px] text-slate-400 block mb-0.5">結束日期</span>
                 <input type="date" data-pidx="${idx}" data-pf="endDate" value="${window.esc(p.endDate || "")}" class="proj-edit-ctrl">
               </div>
@@ -1929,7 +1927,7 @@
     })();
   </script>
 
-  <script type="module" src="./stage3-addons.js?v=8"></script>
+  <script type="module" src="./stage3-addons.js?v=9"></script>
   <script type="module" src="./quick-entry.js?v=10"></script>
 </body>
 </html>
