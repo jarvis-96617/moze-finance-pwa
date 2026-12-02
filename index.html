@@ -633,7 +633,7 @@
             <span class="flex items-center gap-2.5"><i data-lucide="images" class="w-4 h-4 text-pink-400"></i> 照片備份／還原（換機用）</span>
             <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
           </button>
-          <button id="btn-sync-sheet" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
+          <button id="btn-sync-sheet" class="hidden w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
             <span class="flex items-center gap-2.5"><i data-lucide="cloud-upload" class="w-4 h-4 text-cyan-400"></i> 同步明細至個人 Google Sheet</span>
             <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
           </button>
@@ -646,7 +646,7 @@
         <div class="glass-card p-3 space-y-1.5">
           <div class="text-xs font-bold text-slate-400 uppercase px-1 pb-1 border-b">帳本、分類與外觀</div>
           <button id="btn-open-manage" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
-            <span class="flex items-center gap-2.5"><i data-lucide="sliders-horizontal" class="w-4 h-4 text-indigo-400"></i> 自訂分類・專案預算・共同帳本・GAS 設定</span>
+            <span class="flex items-center gap-2.5"><i data-lucide="sliders-horizontal" class="w-4 h-4 text-indigo-400"></i> 自訂分類・專案預算・共同帳本・進階整合</span>
             <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
           </button>
           <button id="btn-theme" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
@@ -654,7 +654,7 @@
             <i data-lucide="refresh-cw" class="w-4 h-4 opacity-60"></i>
           </button>
           <button id="btn-logout" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold text-rose-400">
-            <span class="flex items-center gap-2.5"><i data-lucide="log-out" class="w-4 h-4"></i> 登出 Google 帳號</span>
+            <span class="flex items-center gap-2.5"><i data-lucide="log-out" class="w-4 h-4"></i> 登出帳號</span>
           </button>
         </div>
       </section>
@@ -775,32 +775,41 @@
 
       <!-- 共同帳本 -->
       <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2 min-w-0">
-        <div class="font-bold pb-1 border-b">共同帳本（邀請另一半或家人 Google 帳號）</div>
+        <div class="font-bold pb-1 border-b">共同帳本（邀請另一半或家人帳號）</div>
         <div class="flex gap-1.5 min-w-0">
           <input type="text" id="new-book-title" class="flex-1 min-w-0 p-2" placeholder="共同帳本名稱">
           <button id="btn-create-book" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">建立帳本</button>
         </div>
         <div class="flex gap-1.5 min-w-0">
           <select id="invite-book-select" aria-label="選擇共同帳本" class="w-28 min-w-0 p-2"></select>
-          <input type="email" id="invite-member-email" class="flex-1 min-w-0 p-2" placeholder="輸入對方 Google Email">
+          <input type="email" id="invite-member-email" class="flex-1 min-w-0 p-2" placeholder="輸入對方已驗證 Email">
           <button id="btn-invite-member" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">邀請</button>
         </div>
         <div id="my-shared-books-list" class="text-slate-400 space-y-1"></div>
       </div>
 
-      <!-- GAS 與 Token -->
+      <!-- 進階整合：GAS 與 iOS 捷徑（預設收合） -->
       <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2 min-w-0">
-        <div class="font-bold pb-1 border-b">個人 Google Sheet (GAS) 與 iOS 捷徑設定</div>
-        <div><span class="text-slate-400">個人 GAS 網址（免用 Sheet 同步者可留空）</span><input type="url" id="cfg-gas-url" class="w-full min-w-0 p-2 mt-1" placeholder="https://script.google.com/macros/s/.../exec"></div>
-        <div>
-          <span class="text-slate-400">iOS 捷徑專屬 Token</span>
-          <div class="flex gap-1.5 mt-1 min-w-0">
-            <input type="text" id="cfg-shortcut-token" class="flex-1 min-w-0 p-2 font-mono" readonly>
-            <button id="btn-gen-token" class="px-2.5 py-1.5 btn-secondary rounded-xl shrink-0">重新產生</button>
+        <button type="button" id="btn-toggle-adv-cfg" class="w-full flex items-center justify-between font-bold text-left">
+          <span>進階整合：個人 Google Sheet (GAS) 與 iOS 捷徑</span>
+          <span class="flex items-center gap-1 text-[11px] text-slate-400">
+            <span id="txt-adv-cfg-label">展開</span>
+            <i id="ico-adv-cfg-chevron" data-lucide="chevron-down" class="w-3.5 h-3.5 transition-transform"></i>
+          </span>
+        </button>
+        <div id="adv-cfg-body" class="hidden space-y-2 pt-2 border-t">
+          <p class="text-[11px] text-slate-400">一般記帳與雲端備份無需設定此區；僅供自建 Google Apps Script 試算表或 iOS 自動化捷徑使用。</p>
+          <div><span class="text-slate-400">個人 GAS 網址（選填）</span><input type="url" id="cfg-gas-url" class="w-full min-w-0 p-2 mt-1" placeholder="https://script.google.com/macros/s/.../exec"></div>
+          <div>
+            <span class="text-slate-400">iOS 捷徑專屬 Token</span>
+            <div class="flex gap-1.5 mt-1 min-w-0">
+              <input type="text" id="cfg-shortcut-token" class="flex-1 min-w-0 p-2 font-mono" readonly>
+              <button id="btn-gen-token" class="px-2.5 py-1.5 btn-secondary rounded-xl shrink-0">重新產生</button>
+            </div>
+            <div class="text-xs text-slate-400 mt-1 break-all" id="cfg-uid-display"></div>
           </div>
-          <div class="text-xs text-slate-400 mt-1 break-all" id="cfg-uid-display"></div>
+          <button id="btn-save-profile-cfg" class="w-full py-2.5 btn-primary font-bold rounded-xl">儲存進階設定</button>
         </div>
-        <button id="btn-save-profile-cfg" class="w-full py-2.5 btn-primary font-bold rounded-xl">儲存設定</button>
       </div>
     </div>
   </div>
@@ -875,7 +884,7 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-app.js";
     import {
       getAuth, signInWithPopup, signInWithRedirect, GoogleAuthProvider, OAuthProvider, onAuthStateChanged, signOut,
-      signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail
+      signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification
     } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-auth.js";
     import {
       initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
@@ -939,9 +948,8 @@
     let sharedTx = [];
     let forexRates = { JPY: 0.21, KRW: 0.024, USD: 32.2 };
 
-    // 按月快取，避免全表 onSnapshot 消耗 Firestore 讀取額度
     const loadedPersonalMonths = new Set();
-    const loadedSharedMonths = new Map(); // bookId -> Set(ymPrefix)
+    const loadedSharedMonths = new Map();
     let allPersonalFetched = false;
     let allSharedFetched = new Set();
 
@@ -951,6 +959,11 @@
 
     function notifyRender() {
       window.dispatchEvent(new CustomEvent("finance:render"));
+    }
+
+    function syncGasVisibilityUI() {
+      const hasGas = !!(userProfile.gasUrl && userProfile.gasUrl.startsWith("https://script.google.com"));
+      document.getElementById("btn-sync-sheet")?.classList.toggle("hidden", !hasGas);
     }
 
     function monthLabelToYmPrefix(label) {
@@ -1196,6 +1209,17 @@
       syncProjectCollapseUI();
     });
 
+    document.getElementById("btn-toggle-adv-cfg")?.addEventListener("click", () => {
+      const body = document.getElementById("adv-cfg-body");
+      const lbl = document.getElementById("txt-adv-cfg-label");
+      const chev = document.getElementById("ico-adv-cfg-chevron");
+      if (!body) return;
+      const willOpen = body.classList.contains("hidden");
+      body.classList.toggle("hidden", !willOpen);
+      if (lbl) lbl.textContent = willOpen ? "收合" : "展開";
+      if (chev) chev.style.transform = willOpen ? "rotate(180deg)" : "";
+    });
+
     async function shiftMonth(delta) {
       const len = selectMonth.options.length;
       if (!len) return;
@@ -1308,7 +1332,7 @@
 
     async function submitEmailAuth() {
       clearAuthMsg();
-      const email = $auth("auth-email").value.trim();
+      const email = $auth("auth-email").value.trim().toLowerCase();
       const pw = $auth("auth-password").value;
       if (!email) return showAuthError("請輸入電子郵件");
       if (!pw) return showAuthError("請輸入密碼");
@@ -1317,9 +1341,17 @@
       try {
         if (authMode === "register") {
           if (pw !== $auth("auth-password2").value) throw { code: "", message: "兩次輸入的密碼不一致" };
-          await createUserWithEmailAndPassword(auth, email, pw);
+          const cred = await createUserWithEmailAndPassword(auth, email, pw);
+          try {
+            await sendEmailVerification(cred.user);
+          } catch (vErr) {}
+          showAuthInfo("註冊成功！已寄出驗證信至 " + email + "，請先至信箱完成驗證後再使用共同帳本。");
         } else {
-          await signInWithEmailAndPassword(auth, email, pw);
+          const cred = await signInWithEmailAndPassword(auth, email, pw);
+          if (cred.user.providerData.some(p => p.providerId === "password") && !cred.user.emailVerified) {
+            try { await sendEmailVerification(cred.user); } catch (vErr) {}
+            showAuthError("此電子郵件尚未完成驗證，已補寄驗證信，請點擊信中連結後再重新登入。");
+          }
         }
       } catch (err) {
         showAuthError(err && err.code ? mapAuthError(err) : (err.message || "登入失敗"));
@@ -1329,7 +1361,7 @@
     ["auth-email", "auth-password", "auth-password2"].forEach(id => $auth(id).addEventListener("keydown", (e) => { if (e.key === "Enter") submitEmailAuth(); }));
     $auth("btn-auth-reset").addEventListener("click", async () => {
       clearAuthMsg();
-      const email = $auth("auth-email").value.trim();
+      const email = $auth("auth-email").value.trim().toLowerCase();
       if (!email) return showAuthError("請先在上方輸入電子郵件，再按「忘記密碼」");
       try { await sendPasswordResetEmail(auth, email); showAuthInfo("已寄出重設密碼信，請到信箱收信"); }
       catch (err) { showAuthError(mapAuthError(err) || "寄送失敗"); }
@@ -1397,6 +1429,7 @@
           }, { merge: true });
         }
       } catch (e) {}
+      syncGasVisibilityUI();
 
       try {
         const prefSnap = await getDoc(doc(db, "users", uid, "settings", "preferences"));
@@ -1427,15 +1460,26 @@
         const booksMap = new Map();
         const q1 = await getDocs(query(collection(db, "sharedBooks"), where("members", "array-contains", uid)));
         q1.forEach(d => booksMap.set(d.id, { id: d.id, ...d.data() }));
-        const q2 = await getDocs(query(collection(db, "sharedBooks"), where("invitedEmails", "array-contains", currentUser.email)));
-        for (const d of q2.docs) {
-          const data = d.data();
-          const members = Array.isArray(data.members) ? data.members : [];
-          if (!members.includes(uid)) {
-            members.push(uid);
-            await setDoc(doc(db, "sharedBooks", d.id), { members }, { merge: true });
+
+        const rawEmail = (currentUser.email || "").trim();
+        const normEmail = rawEmail.toLowerCase();
+        const emailCandidates = Array.from(new Set([rawEmail, normEmail].filter(Boolean)));
+
+        if (currentUser.emailVerified && emailCandidates.length) {
+          for (const em of emailCandidates) {
+            const q2 = await getDocs(query(collection(db, "sharedBooks"), where("invitedEmails", "array-contains", em)));
+            for (const d of q2.docs) {
+              const data = d.data();
+              const invitedLower = (Array.isArray(data.invitedEmails) ? data.invitedEmails : []).map(x => String(x || "").toLowerCase());
+              if (!invitedLower.includes(normEmail)) continue;
+              const members = Array.isArray(data.members) ? data.members : [];
+              if (!members.includes(uid)) {
+                members.push(uid);
+                await setDoc(doc(db, "sharedBooks", d.id), { members }, { merge: true });
+              }
+              booksMap.set(d.id, { id: d.id, ...data, members });
+            }
           }
-          booksMap.set(d.id, { id: d.id, ...data, members });
         }
         sharedBooks = Array.from(booksMap.values());
         populateBookDropdown();
@@ -1867,6 +1911,7 @@
       await setDoc(doc(db, "users", currentUser.uid, "profile", "info"), {
         email: currentUser.email, gasUrl: userProfile.gasUrl, shortcutToken: userProfile.shortcutToken, updatedAt: new Date().toISOString()
       }, { merge: true });
+      syncGasVisibilityUI();
       renderManageModal(); window.showToast("已儲存設定");
     });
 
@@ -1989,10 +2034,14 @@
       let ticker = raw;
       if (!ticker.includes(".TW") && !ticker.includes(".TWO")) ticker = (/[A-Z]$/.test(ticker) && ticker.startsWith("00")) ? ticker + ".TWO" : ticker + ".TW";
       let name = ticker, price = 0;
-      if (userProfile.gasUrl) {
+      if (userProfile.gasUrl && userProfile.gasUrl.startsWith("https://script.google.com")) {
         try {
           const idTok = await currentUser.getIdToken();
-          const res = await fetch(`${userProfile.gasUrl}?action=queryStock&ticker=${encodeURIComponent(ticker)}&idToken=${encodeURIComponent(idTok)}`);
+          const res = await fetch(userProfile.gasUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action: "queryStock", ticker, idToken: idTok })
+          });
           const json = await res.json();
           if (json.status === "success") { name = json.name || ticker; price = json.price || 0; }
         } catch (e) {}
