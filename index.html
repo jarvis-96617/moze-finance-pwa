@@ -184,9 +184,9 @@
     body input[type="date"] {
       width: 100%;
       min-width: 0;
-      min-height: 38px;
-      font-size: 13px;
-      padding: 6px 8px;
+      min-height: 36px;
+      font-size: 12px;
+      padding: 4px 6px;
     }
     body input:focus, body select:focus, body textarea:focus { outline:none; box-shadow:0 0 0 3px var(--tint-accent-b); }
 
@@ -265,7 +265,7 @@
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=5">
+  <link rel="stylesheet" href="modern-theme.css?v=6">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
@@ -727,7 +727,7 @@
         <div id="sub-cat-chips" class="flex flex-wrap gap-1.5 pt-1"></div>
       </div>
 
-      <!-- 專案與預算管理（支援週期循環與指定日期區間） -->
+      <!-- 專案與預算管理（支援週期循環與並排指定日期區間） -->
       <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2.5 min-w-0">
         <div class="font-bold">專案與預算管理</div>
         <div class="grid grid-cols-2 gap-1.5 min-w-0">
@@ -755,19 +755,17 @@
 
         <div id="new-proj-anchor-wrap" class="min-w-0">
           <span class="text-[11px] text-slate-400 block mb-0.5">結算起始日（每月第幾天）</span>
-          <select id="new-project-anchor-day" class="w-full min-w-0 p-2">
-            ${Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}">每月第 ${i + 1} 天</option>`).join("")}
-          </select>
+          <select id="new-project-anchor-day" class="w-full min-w-0 p-2"></select>
         </div>
 
-        <div id="new-proj-range-wrap" class="hidden grid grid-cols-2 gap-1.5 items-center min-w-0">
-          <div class="min-w-0">
+        <div id="new-proj-range-wrap" class="hidden grid grid-cols-2 gap-2 items-center min-w-0">
+          <div class="min-w-0 overflow-hidden">
             <span class="text-[11px] text-slate-400 block mb-0.5">開始日期（留空不限）</span>
-            <input type="date" id="new-project-start" class="w-full min-w-0">
+            <input type="date" id="new-project-start">
           </div>
-          <div class="min-w-0">
+          <div class="min-w-0 overflow-hidden">
             <span class="text-[11px] text-slate-400 block mb-0.5">結束日期（留空不限）</span>
-            <input type="date" id="new-project-end" class="w-full min-w-0">
+            <input type="date" id="new-project-end">
           </div>
         </div>
 
@@ -1404,7 +1402,16 @@
       window.showToast("已新增月份 " + mName);
     });
 
-    // ===== 專案週期與日期區間計算 =====
+    // ===== 專案週期與日期區間計算（每月第 1～28 天） =====
+    function buildAnchorDayOptionsHtml(selectedDay = 1, withPrefix = false) {
+      let html = "";
+      for (let d = 1; d <= 28; d++) {
+        const label = withPrefix ? `結算起始日：每月第 ${d} 天` : `每月第 ${d} 天`;
+        html += `<option value="${d}" ${d === selectedDay ? "selected" : ""}>${label}</option>`;
+      }
+      return html;
+    }
+
     function fmtLocalIso(d) {
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     }
@@ -1429,7 +1436,6 @@
           const y = refDate.getFullYear();
           return { start: `${y}-01-01`, end: `${y}-12-31` };
         }
-        // monthly: 依 anchorDay 計算當期起訖
         const y = refDate.getFullYear(), m = refDate.getMonth(), day = refDate.getDate();
         let start, end;
         if (day >= anchor) {
@@ -1551,7 +1557,10 @@
       notifyRender();
     }
 
-    // 新增專案表單的週期類型切換
+    // 初始化「新增專案」的每月第 1～28 天下拉選單
+    const newAnchorSel = document.getElementById("new-project-anchor-day");
+    if (newAnchorSel) newAnchorSel.innerHTML = buildAnchorDayOptionsHtml(1, false);
+
     function syncNewProjectCycleUI() {
       const cType = document.getElementById("new-project-cycle-type")?.value || "recurring";
       const period = document.getElementById("new-project-period")?.value || "monthly";
@@ -1617,18 +1626,18 @@
           ${isRec ? (period === "monthly" ? `
             <div>
               <select data-pidx="${idx}" data-pf="anchorDay" class="proj-edit-ctrl w-full min-w-0 p-1.5 text-xs">
-                ${Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}" ${anchor === i + 1 ? "selected" : ""}>結算起始日：每月第 ${i + 1} 天</option>`).join("")}
+                ${buildAnchorDayOptionsHtml(anchor, true)}
               </select>
             </div>
           ` : "") : `
-            <div class="grid grid-cols-2 gap-1.5 min-w-0">
-              <div>
+            <div class="grid grid-cols-2 gap-2 min-w-0">
+              <div class="min-w-0 overflow-hidden">
                 <span class="text-[10px] text-slate-400 block mb-0.5">開始日期</span>
-                <input type="date" data-pidx="${idx}" data-pf="startDate" value="${window.esc(p.startDate || "")}" class="proj-edit-ctrl w-full min-w-0">
+                <input type="date" data-pidx="${idx}" data-pf="startDate" value="${window.esc(p.startDate || "")}" class="proj-edit-ctrl">
               </div>
-              <div>
+              <div class="min-w-0 overflow-hidden">
                 <span class="text-[10px] text-slate-400 block mb-0.5">結束日期</span>
-                <input type="date" data-pidx="${idx}" data-pf="endDate" value="${window.esc(p.endDate || "")}" class="proj-edit-ctrl w-full min-w-0">
+                <input type="date" data-pidx="${idx}" data-pf="endDate" value="${window.esc(p.endDate || "")}" class="proj-edit-ctrl">
               </div>
             </div>
           `}
