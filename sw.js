@@ -1,18 +1,32 @@
-const CACHE_NAME = "finance-pwa-v12";
+const CACHE_NAME = "finance-pwa-v13";
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./quick-entry.js?v=11",
-  "./stage3-addons.js?v=10",
-  "./modern-theme.css?v=8",
+  "./quick-entry.js?v=12",
+  "./stage3-addons.js?v=11",
+  "./modern-theme.css?v=9",
   "./icon-192x192.png",
   "./icon-512x512.png"
 ];
 
+const EXTERNAL_CDN_ASSETS = [
+  "https://cdn.tailwindcss.com",
+  "https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"
+];
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await cache.addAll(CORE_ASSETS);
+      await Promise.allSettled(
+        EXTERNAL_CDN_ASSETS.map((url) =>
+          fetch(url, { mode: "cors" })
+            .then((res) => (res.ok ? cache.put(url, res) : null))
+            .catch(() => null)
+        )
+      );
+    }).then(() => self.skipWaiting())
   );
 });
 
@@ -42,11 +56,31 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+          }
           return res;
         })
         .catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  if (url.hostname === "cdn.tailwindcss.com" || url.hostname === "unpkg.com") {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        const netFetch = fetch(req)
+          .then((res) => {
+            if (res && res.ok) {
+              const clone = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+            }
+            return res;
+          })
+          .catch(() => cached);
+        return cached || netFetch;
+      })
     );
   }
 });
