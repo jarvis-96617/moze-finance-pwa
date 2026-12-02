@@ -2,7 +2,7 @@ import { getApps } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-app.
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, collection, addDoc, updateDoc, deleteDoc,
-  query, where, onSnapshot, writeBatch
+  query, where, getDocs, writeBatch
 } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-firestore.js";
 
 const app = getApps()[0];
@@ -14,7 +14,6 @@ const BACKUP_INTERVAL_DAYS = 7;
 
 let notifyRules = [];
 let pendingDrafts = [];
-let unsubDrafts = null;
 let stage3Booted = false;
 
 function ensurePhotoDbHandle() {
@@ -66,7 +65,6 @@ function bootStage3() {
 window.addEventListener("finance:ready", bootStage3);
 window.addEventListener("finance:render", bootStage3);
 window.addEventListener("finance:logout", () => {
-  if (unsubDrafts) { unsubDrafts(); unsubDrafts = null; }
   pendingDrafts = [];
   stage3Booted = false;
 });
@@ -76,12 +74,13 @@ async function initStage3(user) {
   bindMoreButtons();
   injectStage3Modals();
   await loadNotifyRules(user.uid);
-  startDraftsListener(user.uid);
+  await fetchPendingDrafts(user.uid);
   checkPeriodicBackupReminder();
 }
 
 function bindMoreButtons() {
-  document.getElementById("more-open-drafts")?.addEventListener("click", () => {
+  document.getElementById("more-open-drafts")?.addEventListener("click", async () => {
+    if (auth.currentUser) await fetchPendingDrafts(auth.currentUser.uid);
     renderDraftsModal();
     document.getElementById("drafts-modal").classList.remove("hidden");
     if (window.lucide) window.lucide.createIcons();
@@ -208,30 +207,37 @@ function buildTxFingerprint(item) {
 }
 
 async function loadNotifyRules(uid) {
-  const snap = await getDoc(doc(db, "users", uid, "settings", "preferences"));
-  if (snap.exists() && Array.isArray(snap.data().notifyRules)) {
-    notifyRules = snap.data().notifyRules;
-  }
+  try {
+    const snap = await getDoc(doc(db, "users", uid, "settings", "preferences"));
+    if (snap.exists() && Array.isArray(snap.data().notifyRules)) {
+      notifyRules = snap.data().notifyRules;
+    }
+  } catch (e) {}
 }
 
 async function saveNotifyRules(uid) {
   await setDoc(doc(db, "users", uid, "settings", "preferences"), { notifyRules }, { merge: true });
 }
 
-function startDraftsListener(uid) {
-  if (unsubDrafts) unsubDrafts();
-  const q = query(collection(db, "users", uid, "drafts"), where("status", "==", "pending"));
-  unsubDrafts = onSnapshot(q, (snap) => {
+function syncDraftBadgesUI() {
+  const badge = document.getElementById("more-draft-badge");
+  const dot = document.getElementById("nav-draft-dot");
+  if (badge) {
+    badge.textContent = String(pendingDrafts.length);
+    badge.classList.toggle("hidden", pendingDrafts.length === 0);
+  }
+  if (dot) dot.classList.toggle("hidden", pendingDrafts.length === 0);
+}
+
+// 改為按需查詢待處理草稿（省去長期背景監聽器）
+async function fetchPendingDrafts(uid) {
+  try {
+    const q = query(collection(db, "users", uid, "drafts"), where("status", "==", "pending"));
+    const snap = await getDocs(q);
     pendingDrafts = snap.docs.map(d => ({ id: d.id, ...d.data() }))
       .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
-    const badge = document.getElementById("more-draft-badge");
-    const dot = document.getElementById("nav-draft-dot");
-    if (badge) {
-      badge.textContent = String(pendingDrafts.length);
-      badge.classList.toggle("hidden", pendingDrafts.length === 0);
-    }
-    if (dot) dot.classList.toggle("hidden", pendingDrafts.length === 0);
-  });
+    syncDraftBadgesUI();
+  } catch (e) {}
 }
 
 function matchDraftRule(rawText) {
@@ -254,6 +260,7 @@ function matchDraftRule(rawText) {
 function renderDraftsModal() {
   const listEl = document.getElementById("drafts-list");
   document.getElementById("draft-editor-box").classList.add("hidden");
+  syncDraftBadgesUI();
 
   if (!pendingDrafts.length) {
     listEl.innerHTML = `<div class="text-center text-slate-400 py-5">目前沒有待處理的 iOS 捷徑通知草稿</div>`;
@@ -278,8 +285,11 @@ function renderDraftsModal() {
 
     listEl.querySelectorAll(".btn-edit-draft").forEach(b => b.addEventListener("click", () => openDraftEditor(b.dataset.did)));
     listEl.querySelectorAll(".btn-del-draft").forEach(b => b.addEventListener("click", async () => {
-      await deleteDoc(doc(db, "users", auth.currentUser.uid, "drafts", b.dataset.did));
-      renderDraftsModal(); window.showToast("已刪除草稿");
+      const did = b.dataset.did;
+      await deleteDoc(doc(db, "users", auth.currentUser.uid, "drafts", did));
+      pendingDrafts = pendingDrafts.filter(x => x.id !== did);
+      renderDraftsModal();
+      window.showToast("已刪除草稿");
     }));
   }
 
@@ -384,19 +394,23 @@ function openDraftEditor(draftId) {
     const now = new Date();
     const isoDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
-    const txRef = await addDoc(collection(db, "users", uid, "transactions"), {
+    const txPayload = {
       type: "支出", account: targetAccount, currency: "TWD", amount, fee: 0, discount: 0,
       mainCat, subCat, name, merchant: kw,
       date: draft.parsedDate || isoDate,
       time: draft.parsedTime || "12:00", ts: Date.now(),
       note: "由 iOS 捷徑通知草稿轉入", updatedAt: now.toISOString()
-    });
+    };
+    const txRef = await addDoc(collection(db, "users", uid, "transactions"), txPayload);
+    window.__FINANCE_APP__?.upsertLocalTx?.({ id: txRef.id, ...txPayload }, "personal");
+
     if (kw || accMatch) {
       notifyRules = notifyRules.filter(r => !(r.keyword === kw && r.accountMatch === accMatch));
       notifyRules.unshift({ keyword: kw, accountMatch: accMatch, targetAccount, mainCat, subCat, name });
       await saveNotifyRules(uid);
     }
     await updateDoc(doc(db, "users", uid, "drafts", draft.id), { status: "confirmed", linkedTxId: txRef.id });
+    pendingDrafts = pendingDrafts.filter(x => x.id !== draft.id);
     renderDraftsModal(); window.showToast("已確認入帳並記憶規則");
   };
 
@@ -404,6 +418,7 @@ function openDraftEditor(draftId) {
     const linkedId = document.getElementById("ed-link-tx").value;
     if (!linkedId) return alert("請先選擇要連結的既有紀錄");
     await updateDoc(doc(db, "users", auth.currentUser.uid, "drafts", draft.id), { status: "linked", linkedTxId: linkedId });
+    pendingDrafts = pendingDrafts.filter(x => x.id !== draft.id);
     renderDraftsModal(); window.showToast("已連結既有紀錄並消除草稿");
   };
 }
@@ -474,7 +489,8 @@ function toCsvLine(cols) {
 
 let parsedCsvRecords = [];
 function bindCsvEvents() {
-  document.getElementById("btn-export-csv").addEventListener("click", () => {
+  document.getElementById("btn-export-csv").addEventListener("click", async () => {
+    await window.__FINANCE_APP__?.ensureAllTxLoaded?.(false);
     const state = window.__FINANCE_APP__.getState();
     const list = state.activeBookId === "personal" ? state.personalTx : state.sharedTx;
     const rows = [CSV_HEADERS.join(",")];
@@ -565,6 +581,7 @@ function bindCsvEvents() {
     const btn = document.getElementById("btn-run-csv-import");
     btn.disabled = true; btn.textContent = "匯入中...";
     const uid = auth.currentUser.uid;
+    await window.__FINANCE_APP__?.ensureAllTxLoaded?.(false);
     const state = window.__FINANCE_APP__.getState();
     const accBalances = JSON.parse(btn.dataset.balances || "{}");
 
@@ -600,7 +617,9 @@ function bindCsvEvents() {
         btn.textContent = `匯入中 (${Math.min(i + chunk.length, txToWrite.length)} / ${txToWrite.length})...`;
         const batch = writeBatch(db);
         chunk.forEach(item => {
-          batch.set(doc(collection(db, "users", uid, "transactions")), item);
+          const newDocRef = doc(collection(db, "users", uid, "transactions"));
+          batch.set(newDocRef, item);
+          window.__FINANCE_APP__?.upsertLocalTx?.({ id: newDocRef.id, ...item }, "personal");
         });
         await batch.commit();
         addedCount += chunk.length;
@@ -674,9 +693,14 @@ function openSettlementWizard() {
     if (genTx) {
       const exists = (state.personalTx || []).some(t => String(t.note || "").includes(marker));
       if (!exists) {
-        if (totalSal > 0) await addDoc(collection(db, "users", uid, "transactions"), { type: "收入", account: salAcc, currency: "TWD", amount: totalSal, mainCat: "其他", subCat: "薪水", name: `${monthStr} 實發薪資`, note: marker, date: todayStr, time: "09:00", ts: Date.now(), updatedAt: now.toISOString() });
-        if (mort > 0) await addDoc(collection(db, "users", uid, "transactions"), { type: "轉帳", account: salAcc, toAccount: "彰化銀行(房貸)", currency: "TWD", amount: mort, mainCat: "家居", subCat: "房租/房貸", name: `${monthStr} 房貸轉帳`, note: marker, date: todayStr, time: "09:05", ts: Date.now() + 1, updatedAt: now.toISOString() });
-        if (luna > 0) await addDoc(collection(db, "users", uid, "transactions"), { type: "轉帳", account: salAcc, toAccount: "國泰嚕哪基金", currency: "TWD", amount: luna, mainCat: "貓咪", subCat: "嚕哪飼料/罐頭", name: `${monthStr} 嚕哪每月基金`, note: marker, date: todayStr, time: "09:10", ts: Date.now() + 2, updatedAt: now.toISOString() });
+        const items = [];
+        if (totalSal > 0) items.push({ type: "收入", account: salAcc, currency: "TWD", amount: totalSal, mainCat: "其他", subCat: "薪水", name: `${monthStr} 實發薪資`, note: marker, date: todayStr, time: "09:00", ts: Date.now(), updatedAt: now.toISOString() });
+        if (mort > 0) items.push({ type: "轉帳", account: salAcc, toAccount: "彰化銀行(房貸)", currency: "TWD", amount: mort, mainCat: "家居", subCat: "房租/房貸", name: `${monthStr} 房貸轉帳`, note: marker, date: todayStr, time: "09:05", ts: Date.now() + 1, updatedAt: now.toISOString() });
+        if (luna > 0) items.push({ type: "轉帳", account: salAcc, toAccount: "國泰嚕哪基金", currency: "TWD", amount: luna, mainCat: "貓咪", subCat: "嚕哪飼料/罐頭", name: `${monthStr} 嚕哪每月基金`, note: marker, date: todayStr, time: "09:10", ts: Date.now() + 2, updatedAt: now.toISOString() });
+        for (const it of items) {
+          const ref = await addDoc(collection(db, "users", uid, "transactions"), it);
+          window.__FINANCE_APP__?.upsertLocalTx?.({ id: ref.id, ...it }, "personal");
+        }
       } else {
         window.showToast(`${monthStr} 固定流水已存在，略過重複產生`);
       }
@@ -975,12 +999,18 @@ function openInvoiceModal() {
   m.classList.remove("hidden");
   const textEl = m.querySelector("#inv-text"), resEl = m.querySelector("#inv-result");
 
-  const runComparison = () => {
+  const runComparison = async () => {
     const invoices = parseInvoices(textEl.value);
     if (!invoices.length) {
       resEl.innerHTML = `<div class="text-rose-400">解析不到任何發票，請確認每筆有日期與金額。</div>`;
       return;
     }
+    // 依發票涉及的月份按需載入本地快取，確保跨月發票也能對到
+    const ymSet = new Set(invoices.map(inv => String(inv.date || "").slice(0, 7)).filter(Boolean));
+    for (const ym of ymSet) {
+      await window.__FINANCE_APP__?.ensureMonthLoaded?.(ym, false);
+    }
+
     const state = window.__FINANCE_APP__.getState();
     const isShared = state.activeBookId !== "personal";
     const list = isShared ? state.sharedTx : state.personalTx;

@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="財務管家">
-  <meta name="theme-color" id="meta-theme-color" content="#f4f5f8">
+  <meta name="theme-color" id="meta-theme-color" content="#f6f7f9">
   <meta name="color-scheme" content="light dark">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon-192x192.png">
@@ -21,7 +21,7 @@
         var m = mode(), dark = (m === 'dark') || (m === 'auto' && mq.matches);
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
         var meta = document.getElementById('meta-theme-color');
-        if (meta) meta.setAttribute('content', dark ? '#090d16' : '#f4f5f8');
+        if (meta) meta.setAttribute('content', dark ? '#101520' : '#f6f7f9');
       }
       window.__applyTheme = apply; apply();
       if (mq.addEventListener) mq.addEventListener('change', apply); else if (mq.addListener) mq.addListener(apply);
@@ -70,43 +70,43 @@
   <style>
     :root {
       color-scheme: light;
-      --bg:#f4f5f8; --ink:#222622; --ink-2:#3f453f; --ink-3:#565c56; --ink-4:#686e68;
-      --accent:#25635e; --red:#c82318; --green:#177a40; --amber:#a14907; --indigo:#4338ca;
-      --purple:#6d28d9; --pink:#a2144d; --blue:#1d4ed8;
-      --line:rgba(60,64,58,.13); --glass:rgba(255,255,255,.90); --glass-flat:rgba(255,255,255,.94); --glass-strong:rgba(250,249,246,.98);
-      --card-border:rgba(255,255,255,.92); --card-hi:#fff; --shadow:0 4px 14px rgba(70,74,66,.07);
-      --slate-bg:rgba(60,64,58,.06); --input-bg:rgba(255,255,255,.96); --input-border:rgba(60,64,58,.18);
-      --header-bg:rgba(246,244,239,.95); --nav-bg:rgba(255,255,255,.92); --nav-border:rgba(255,255,255,.96); --nav-shadow:0 8px 22px rgba(70,74,66,.13);
-      --btn-pri-bg:linear-gradient(135deg,#25635e,#1f4e5f);
-      --btn-sec-bg:#e9ece8;
-      --btn-sec-border:rgba(34,38,34,.14);
-      --soft-dark-btn:linear-gradient(135deg,#334155,#263244);
-      --soft-dark-accent:linear-gradient(135deg,#25635e,#1f4e5f);
-      --soft-dark-border:rgba(148,163,184,.28);
-      --tint-accent:rgba(37,99,94,.12); --tint-accent-b:rgba(37,99,94,.28);
-      --tint-rose:rgba(200,35,24,.10); --tint-rose-b:rgba(200,35,24,.24);
-      --blob1:rgba(255,255,255,.90); --blob2:rgba(214,221,212,.65); --blob3:rgba(226,220,208,.70); --blob4:rgba(210,218,214,.55);
-      --chip-twd:#565c56; --chip-jpy:#a14907; --chip-krw:#0369a1; --chip-usd:#15803d;
+      --bg:#f6f7f9; --ink:#1e293b; --ink-2:#475569; --ink-3:#64748b; --ink-4:#94a3b8;
+      --accent:#4a7c78; --red:#c96a66; --green:#4d8b6f; --amber:#b8834a; --indigo:#64748b;
+      --purple:#7c6fa0; --pink:#b06c84; --blue:#547aa5;
+      --line:rgba(100,116,139,.15); --glass:rgba(255,255,255,.86); --glass-flat:rgba(255,255,255,.94); --glass-strong:rgba(252,252,253,.96);
+      --card-border:rgba(148,163,184,.22); --card-hi:#fff; --shadow:0 4px 14px rgba(15,23,42,.05);
+      --slate-bg:rgba(148,163,184,.08); --input-bg:rgba(255,255,255,.95); --input-border:rgba(148,163,184,.28);
+      --header-bg:rgba(246,247,249,.86); --nav-bg:rgba(255,255,255,.88); --nav-border:rgba(148,163,184,.22); --nav-shadow:0 8px 22px rgba(15,23,42,.10);
+      --btn-pri-bg:linear-gradient(135deg,#528580,#5b8291);
+      --btn-sec-bg:rgba(148,163,184,.12);
+      --btn-sec-border:rgba(148,163,184,.18);
+      --soft-dark-btn:linear-gradient(135deg,#475569,#334155);
+      --soft-dark-accent:linear-gradient(135deg,#528580,#5b8291);
+      --soft-dark-border:rgba(148,163,184,.24);
+      --tint-accent:rgba(74,124,120,.10); --tint-accent-b:rgba(74,124,120,.24);
+      --tint-rose:rgba(201,106,102,.10); --tint-rose-b:rgba(201,106,102,.24);
+      --blob1:rgba(167,210,204,.22); --blob2:rgba(186,196,222,.20); --blob3:rgba(226,214,193,.16); --blob4:rgba(182,212,226,.18);
+      --chip-twd:#64748b; --chip-jpy:#b8834a; --chip-krw:#547aa5; --chip-usd:#4d8b6f;
     }
     :root[data-theme="dark"] {
       color-scheme: dark;
-      --bg:#121724; --ink:#f1f5f9; --ink-2:#cbd5e1; --ink-3:#9aa8bd; --ink-4:#8595ad;
-      --accent:#38bdf8; --red:#fb7185; --green:#34d399; --amber:#fbbf24; --indigo:#a5b4fc;
-      --purple:#c4b5fd; --pink:#f9a8d4; --blue:#93c5fd;
-      --line:rgba(203,213,225,.13); --glass:rgba(34,43,62,.88); --glass-flat:rgba(37,47,68,.92); --glass-strong:rgba(28,36,54,.98);
-      --card-border:rgba(148,163,184,.20); --card-hi:rgba(255,255,255,.10); --shadow:0 6px 18px rgba(10,15,28,.28);
-      --slate-bg:rgba(71,85,105,.28); --input-bg:rgba(39,50,72,.92); --input-border:rgba(148,163,184,.24);
-      --header-bg:rgba(20,27,42,.95); --nav-bg:rgba(30,39,58,.92); --nav-border:rgba(148,163,184,.24); --nav-shadow:0 10px 24px rgba(10,15,28,.38);
-      --btn-pri-bg:linear-gradient(135deg,#0284c7,#0369a1);
-      --btn-sec-bg:#2b384e;
-      --btn-sec-border:rgba(148,163,184,.26);
+      --bg:#101520; --ink:#e2e8f0; --ink-2:#cbd5e1; --ink-3:#94a3b8; --ink-4:#64748b;
+      --accent:#7fb5b0; --red:#e08a86; --green:#78b89a; --amber:#d9a96c; --indigo:#94a3b8;
+      --purple:#b3a6d4; --pink:#d89ab0; --blue:#8ab0d8;
+      --line:rgba(148,163,184,.14); --glass:rgba(26,33,48,.82); --glass-flat:rgba(30,38,54,.92); --glass-strong:rgba(22,29,43,.96);
+      --card-border:rgba(148,163,184,.14); --card-hi:rgba(255,255,255,.04); --shadow:0 6px 18px rgba(0,0,0,.28);
+      --slate-bg:rgba(148,163,184,.08); --input-bg:rgba(30,38,54,.85); --input-border:rgba(148,163,184,.18);
+      --header-bg:rgba(16,21,32,.84); --nav-bg:rgba(24,31,46,.86); --nav-border:rgba(148,163,184,.16); --nav-shadow:0 10px 24px rgba(0,0,0,.38);
+      --btn-pri-bg:linear-gradient(135deg,#4d807b,#4f7687);
+      --btn-sec-bg:rgba(148,163,184,.11);
+      --btn-sec-border:rgba(148,163,184,.16);
       --soft-dark-btn:linear-gradient(135deg,#3b4c66,#2d3b52);
-      --soft-dark-accent:linear-gradient(135deg,#0284c7,#0369a1);
-      --soft-dark-border:rgba(148,163,184,.30);
-      --tint-accent:rgba(56,189,248,.16); --tint-accent-b:rgba(56,189,248,.34);
-      --tint-rose:rgba(251,113,133,.15); --tint-rose-b:rgba(251,113,133,.32);
-      --blob1:rgba(56,189,248,.14); --blob2:rgba(129,140,248,.14); --blob3:rgba(52,211,153,.09); --blob4:rgba(251,191,36,.07);
-      --chip-twd:#cbd5e1; --chip-jpy:#fbbf24; --chip-krw:#38bdf8; --chip-usd:#4ade80;
+      --soft-dark-accent:linear-gradient(135deg,#4d807b,#4f7687);
+      --soft-dark-border:rgba(148,163,184,.24);
+      --tint-accent:rgba(127,181,176,.13); --tint-accent-b:rgba(127,181,176,.28);
+      --tint-rose:rgba(224,138,134,.12); --tint-rose-b:rgba(224,138,134,.26);
+      --blob1:rgba(77,128,123,.12); --blob2:rgba(99,115,158,.12); --blob3:rgba(168,145,105,.07); --blob4:rgba(86,126,148,.10);
+      --chip-twd:#94a3b8; --chip-jpy:#d9a96c; --chip-krw:#8ab0d8; --chip-usd:#78b89a;
     }
 
     html { -webkit-text-size-adjust:100%; }
@@ -153,7 +153,7 @@
       background: var(--btn-pri-bg);
       color: #ffffff;
       border: 1px solid rgba(255,255,255,.16);
-      box-shadow: 0 3px 10px rgba(15,23,42,.15);
+      box-shadow: 0 3px 10px rgba(15,23,42,.10);
       transition: transform .12s cubic-bezier(.2,.9,.25,1);
     }
     .btn-secondary {
@@ -204,7 +204,7 @@
     .safe-top-header { padding-top:calc(env(safe-area-inset-top,0px) + 0.45rem); }
     body header.sticky {
       background-color:var(--header-bg);
-      -webkit-backdrop-filter:blur(22px) saturate(165%); backdrop-filter:blur(22px) saturate(165%);
+      -webkit-backdrop-filter:blur(22px) saturate(145%); backdrop-filter:blur(22px) saturate(145%);
       border-bottom:1px solid var(--line);
     }
 
@@ -212,7 +212,7 @@
       left:12px; right:12px; bottom:calc(env(safe-area-inset-bottom,0px) + 10px);
       padding:4px 8px; border-radius:26px; border:1px solid var(--nav-border);
       background-color:var(--nav-bg);
-      -webkit-backdrop-filter:blur(24px) saturate(170%); backdrop-filter:blur(24px) saturate(170%);
+      -webkit-backdrop-filter:blur(24px) saturate(150%); backdrop-filter:blur(24px) saturate(150%);
       box-shadow:inset 0 1px 0 var(--card-hi), var(--nav-shadow);
     }
     #app { padding-bottom:6.6rem; }
@@ -225,7 +225,7 @@
 
     .modal-sheet {
       background-color:var(--glass-strong);
-      -webkit-backdrop-filter:blur(32px) saturate(170%); backdrop-filter:blur(32px) saturate(170%);
+      -webkit-backdrop-filter:blur(32px) saturate(150%); backdrop-filter:blur(32px) saturate(150%);
       border-radius:1.75rem 1.75rem 0 0; animation:sheetUp .24s cubic-bezier(.2,.9,.25,1);
       padding-bottom:calc(env(safe-area-inset-bottom,0px) + 1.25rem);
       overflow-x: hidden;
@@ -265,21 +265,21 @@
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=7">
+  <link rel="stylesheet" href="modern-theme.css?v=8">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
   <!-- 0. 開機載入動畫（進度條） -->
   <style>
     #boot-loader{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;
-      background:radial-gradient(60% 45% at 15% 10%,rgba(45,212,191,.28),transparent 70%),radial-gradient(55% 45% at 90% 85%,rgba(99,102,241,.30),transparent 70%),#0a0f1a;
+      background:radial-gradient(60% 45% at 15% 10%,rgba(127,181,176,.22),transparent 70%),radial-gradient(55% 45% at 90% 85%,rgba(139,152,194,.22),transparent 70%),#141b29;
       transition:opacity .35s ease;color:#f8fafc}
     #boot-loader.hide{opacity:0;pointer-events:none}
     #boot-loader .boot-inner{width:min(280px,72vw);text-align:center}
-    #boot-loader .boot-logo{width:84px;height:84px;border-radius:24px;margin:0 auto 14px;box-shadow:0 14px 40px -10px rgba(0,0,0,.6)}
+    #boot-loader .boot-logo{width:84px;height:84px;border-radius:24px;margin:0 auto 14px;box-shadow:0 14px 40px -10px rgba(0,0,0,.5)}
     #boot-loader .boot-title{font-weight:800;font-size:18px;letter-spacing:-.02em;margin-bottom:18px}
     #boot-loader .boot-track{height:6px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden}
-    #boot-bar{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#2dd4bf,#38bdf8,#818cf8);transition:width .12s linear}
+    #boot-bar{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#7fb5b0,#8ab0d8,#b3a6d4);transition:width .12s linear}
     #boot-text{margin-top:12px;font-size:12px;color:#cbd5e1;min-height:16px}
     @media (prefers-reduced-motion:reduce){#boot-loader,#boot-bar{transition:none}}
   </style>
@@ -414,12 +414,12 @@
               <i id="ico-project-chevron" data-lucide="chevron-down" class="w-3.5 h-3.5 transition-transform"></i>
             </span>
           </button>
-          <div id="project-budget-list" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-0.5"></div>
+          <div id="project-budget-list" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 border-t"></div>
         </div>
 
-        <!-- MOZE 風格：單日 / 展開整月曆選日 + 檢視模式切換 -->
+        <!-- 日曆選日 + 檢視模式切換 -->
         <div id="moze-calendar-card" class="glass-card p-2.5 space-y-1.5">
-          <div class="flex items-center justify-between gap-1.5">
+          <div class="flex items-center justify-between gap-1.5 pb-1.5 border-b">
             <button type="button" id="btn-toggle-calendar" class="flex items-center gap-1.5 text-xs font-extrabold text-cyan-400 py-0.5">
               <i data-lucide="calendar" class="w-4 h-4"></i>
               <span id="txt-selected-day-title">2026-12-01</span>
@@ -432,19 +432,19 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-7 text-center text-[11px] font-bold text-slate-400 pt-0.5">
+          <div class="cal-week-header grid grid-cols-7 text-center text-[11px] font-bold text-slate-400 pt-0.5">
             <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
           </div>
           <div id="moze-calendar-grid" class="grid grid-cols-7 gap-y-1 text-center text-xs"></div>
         </div>
 
-        <!-- 搜尋與橫向 Chips 類型篩選 -->
+        <!-- 搜尋與橫向 Chips 類型篩選（含細線分隔） -->
         <div class="glass-card p-2 space-y-1.5">
-          <div class="relative">
+          <div class="relative pb-1.5 border-b">
             <input type="search" id="inp-tx-search" class="w-full pl-8 pr-2.5 py-1.5" placeholder="搜尋名稱、類別、商家或備註...">
-            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-2.5 top-[42%] -translate-y-1/2 pointer-events-none"></i>
           </div>
-          <div id="tx-type-chips" class="flex items-center gap-1.5 overflow-x-auto text-xs">
+          <div id="tx-type-chips" class="flex items-center gap-1.5 overflow-x-auto text-xs pt-0.5">
             <button data-ftype="ALL" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-primary font-bold">全部</button>
             <button data-ftype="支出" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-secondary font-semibold">支出</button>
             <button data-ftype="收入" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-secondary font-semibold">收入</button>
@@ -453,7 +453,7 @@
           </div>
         </div>
 
-        <div class="space-y-1.5">
+        <div class="space-y-1.5 pt-1 border-t">
           <div class="flex justify-between items-center px-1">
             <h3 class="text-xs font-bold text-slate-400" id="txt-ledger-section-title">當日明細（左右滑動編輯 / 刪除）</h3>
             <span class="text-xs text-slate-400" id="txt-tx-count">0 筆</span>
@@ -471,7 +471,7 @@
       <!-- 分頁 2：統計圖表 -->
       <section id="tab-stats" class="tab-content hidden space-y-2.5">
         <div class="glass-card p-3.5 space-y-2.5">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between pb-2 border-b">
             <h3 class="text-sm font-bold">本月支出類別分佈</h3>
             <span class="text-xs text-slate-400" id="stats-cat-total">NT$ 0</span>
           </div>
@@ -479,7 +479,7 @@
         </div>
 
         <div class="glass-card p-3.5 space-y-2.5">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between pb-2 border-b">
             <h3 class="text-sm font-bold">近 6 個月收支趨勢</h3>
             <span class="text-xs text-slate-400">支出 vs 收入</span>
           </div>
@@ -487,7 +487,7 @@
         </div>
 
         <div class="glass-card p-3.5 space-y-2.5">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between pb-2 border-b">
             <h3 class="text-sm font-bold">淨資產走勢（現值計）</h3>
             <span class="text-xs text-cyan-400 font-bold" id="stats-nw-latest">NT$ 0</span>
           </div>
@@ -506,7 +506,7 @@
 
         <div id="sub-overview" class="asset-sub-panel space-y-2">
           <div class="glass-card p-3 space-y-2.5">
-            <div class="flex justify-between items-center flex-wrap gap-2">
+            <div class="flex justify-between items-center flex-wrap gap-2 pb-2 border-b">
               <span class="text-xs text-slate-400 font-semibold uppercase">淨資產總覽 (台幣計價)</span>
               <div class="flex items-center gap-1.5">
                 <button id="btn-add-account-modal" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">+ 新增帳戶</button>
@@ -545,7 +545,7 @@
 
         <div id="sub-salary" class="asset-sub-panel hidden space-y-2">
           <div class="glass-card p-3 space-y-2.5">
-            <div class="flex justify-between items-start">
+            <div class="flex justify-between items-start pb-2 border-b">
               <span class="text-xs font-medium text-slate-400 uppercase">實發總薪資 (扣完勞退)</span>
               <button id="btn-edit-salary" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">編輯本月薪資</button>
             </div>
@@ -561,7 +561,7 @@
           </div>
 
           <div class="glass-card p-3 space-y-2 text-sm">
-            <h3 class="text-sm font-semibold text-slate-300">支出分配與活存儲蓄</h3>
+            <h3 class="text-sm font-semibold text-slate-300 pb-1.5 border-b">支出分配與活存儲蓄</h3>
             <div class="flex justify-between py-1 border-b"><span class="text-slate-400">1. 每月日常花費</span><span id="txt-daily-expense" class="font-semibold">16,000</span></div>
             <div class="flex justify-between py-1 border-b"><span class="text-slate-400">2. 訂閱費用</span><span id="txt-subscription" class="font-semibold">2,077</span></div>
             <div class="flex justify-between py-1 border-b"><span class="text-slate-400">3. 房貸扣款</span><span id="txt-mortgage" class="font-semibold">11,168</span></div>
@@ -573,7 +573,7 @@
 
         <div id="sub-cardgap" class="asset-sub-panel hidden space-y-2">
           <div class="glass-card p-3 space-y-2">
-            <h3 class="text-sm font-semibold">信用卡扣款帳戶「補水」試算</h3>
+            <h3 class="text-sm font-semibold pb-1.5 border-b">信用卡扣款帳戶「補水」試算</h3>
             <div id="card-gap-list" class="space-y-2"></div>
           </div>
         </div>
@@ -608,7 +608,7 @@
       <!-- 分頁 4：更多 -->
       <section id="tab-more" class="tab-content hidden space-y-2.5 text-sm">
         <div class="glass-card p-3 space-y-1.5">
-          <div class="text-xs font-bold text-slate-400 uppercase px-1">自動化與月結</div>
+          <div class="text-xs font-bold text-slate-400 uppercase px-1 pb-1 border-b">自動化與月結</div>
           <button id="more-open-drafts" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
             <span class="flex items-center gap-2.5"><i data-lucide="bell" class="w-4 h-4 text-amber-400"></i> iOS 捷徑通知草稿箱</span>
             <span id="more-draft-badge" class="hidden px-2 py-0.5 rounded-full bg-rose-500 text-white text-xs font-bold">0</span>
@@ -620,7 +620,7 @@
         </div>
 
         <div class="glass-card p-3 space-y-1.5">
-          <div class="text-xs font-bold text-slate-400 uppercase px-1">資料與備份</div>
+          <div class="text-xs font-bold text-slate-400 uppercase px-1 pb-1 border-b">資料與備份</div>
           <button id="more-open-csv" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
             <span class="flex items-center gap-2.5"><i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-400"></i> CSV 匯入 / 匯出備份</span>
             <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
@@ -644,7 +644,7 @@
         </div>
 
         <div class="glass-card p-3 space-y-1.5">
-          <div class="text-xs font-bold text-slate-400 uppercase px-1">帳本、分類與外觀</div>
+          <div class="text-xs font-bold text-slate-400 uppercase px-1 pb-1 border-b">帳本、分類與外觀</div>
           <button id="btn-open-manage" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
             <span class="flex items-center gap-2.5"><i data-lucide="sliders-horizontal" class="w-4 h-4 text-indigo-400"></i> 自訂分類・專案預算・共同帳本・GAS 設定</span>
             <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
@@ -711,7 +711,7 @@
 
       <!-- 自訂類別 -->
       <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2 min-w-0">
-        <div class="font-bold">自訂類別（新增 / 刪除）</div>
+        <div class="font-bold pb-1 border-b">自訂類別（新增 / 刪除）</div>
         <div class="flex gap-1.5 min-w-0">
           <input type="text" id="new-main-cat" class="flex-1 min-w-0 p-2" placeholder="新主類別名稱">
           <button id="btn-add-main-cat" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">新增主類</button>
@@ -727,9 +727,9 @@
         <div id="sub-cat-chips" class="flex flex-wrap gap-1.5 pt-1"></div>
       </div>
 
-      <!-- 專案與預算管理（支援週期循環與並排指定日期區間） -->
+      <!-- 專案與預算管理 -->
       <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2.5 min-w-0">
-        <div class="font-bold">專案與預算管理</div>
+        <div class="font-bold pb-1 border-b">專案與預算管理</div>
         <div class="grid grid-cols-2 gap-1.5 min-w-0">
           <input type="text" id="new-project-name" class="w-full min-w-0 p-2" placeholder="名稱（如：平時費用）">
           <input type="number" inputmode="decimal" id="new-project-budget" class="w-full min-w-0 p-2" placeholder="預算金額">
@@ -775,7 +775,7 @@
 
       <!-- 共同帳本 -->
       <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2 min-w-0">
-        <div class="font-bold">共同帳本（邀請另一半或家人 Google 帳號）</div>
+        <div class="font-bold pb-1 border-b">共同帳本（邀請另一半或家人 Google 帳號）</div>
         <div class="flex gap-1.5 min-w-0">
           <input type="text" id="new-book-title" class="flex-1 min-w-0 p-2" placeholder="共同帳本名稱">
           <button id="btn-create-book" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">建立帳本</button>
@@ -790,7 +790,7 @@
 
       <!-- GAS 與 Token -->
       <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2 min-w-0">
-        <div class="font-bold">個人 Google Sheet (GAS) 與 iOS 捷徑設定</div>
+        <div class="font-bold pb-1 border-b">個人 Google Sheet (GAS) 與 iOS 捷徑設定</div>
         <div><span class="text-slate-400">個人 GAS 網址（免用 Sheet 同步者可留空）</span><input type="url" id="cfg-gas-url" class="w-full min-w-0 p-2 mt-1" placeholder="https://script.google.com/macros/s/.../exec"></div>
         <div>
           <span class="text-slate-400">iOS 捷徑專屬 Token</span>
@@ -879,7 +879,7 @@
     } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-auth.js";
     import {
       initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-      doc, getDoc, setDoc, collection, query, where, getDocs, addDoc, onSnapshot
+      doc, getDoc, setDoc, collection, query, where, getDocs, addDoc
     } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-firestore.js";
 
     const firebaseConfig = {
@@ -938,8 +938,13 @@
     let personalTx = [];
     let sharedTx = [];
     let forexRates = { JPY: 0.21, KRW: 0.024, USD: 32.2 };
-    let unsubPersonalTx = null;
-    let unsubSharedTx = null;
+
+    // 按月快取，避免全表 onSnapshot 消耗 Firestore 讀取額度
+    const loadedPersonalMonths = new Set();
+    const loadedSharedMonths = new Map(); // bookId -> Set(ymPrefix)
+    let allPersonalFetched = false;
+    let allSharedFetched = new Set();
+
     let projectCollapsed = (() => {
       try { return localStorage.getItem(PROJ_COLLAPSED_KEY) !== "0"; } catch (e) { return true; }
     })();
@@ -948,9 +953,129 @@
       window.dispatchEvent(new CustomEvent("finance:render"));
     }
 
+    function monthLabelToYmPrefix(label) {
+      const p = String(label || "").split("/");
+      if (p.length < 2) return "";
+      let y = parseInt(p[0], 10);
+      const m = parseInt(p[1], 10);
+      if (isNaN(y) || isNaN(m)) return "";
+      if (y < 1911) y += 1911;
+      return `${y}-${String(m).padStart(2, "0")}`;
+    }
+
+    function mergeTxById(existingList, incomingDocs) {
+      const map = new Map(existingList.map(item => [item.id, item]));
+      incomingDocs.forEach(item => map.set(item.id, item));
+      return Array.from(map.values());
+    }
+
+    async function fetchMonthTransactions(bookId, ymPrefix, force = false) {
+      if (!currentUser || !ymPrefix) return;
+      const uid = currentUser.uid;
+      const isShared = bookId && bookId !== "personal";
+
+      if (!isShared) {
+        if (allPersonalFetched && !force) return;
+        if (loadedPersonalMonths.has(ymPrefix) && !force) return;
+        const qMonth = query(
+          collection(db, "users", uid, "transactions"),
+          where("date", ">=", `${ymPrefix}-01`),
+          where("date", "<=", `${ymPrefix}-31`)
+        );
+        const snap = await getDocs(qMonth);
+        const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        if (force) {
+          personalTx = personalTx.filter(t => !String(t.date || "").startsWith(ymPrefix));
+        }
+        personalTx = mergeTxById(personalTx, rows);
+        loadedPersonalMonths.add(ymPrefix);
+      } else {
+        if (allSharedFetched.has(bookId) && !force) return;
+        let bookSet = loadedSharedMonths.get(bookId);
+        if (!bookSet) { bookSet = new Set(); loadedSharedMonths.set(bookId, bookSet); }
+        if (bookSet.has(ymPrefix) && !force) return;
+        const qMonth = query(
+          collection(db, "sharedBooks", bookId, "transactions"),
+          where("date", ">=", `${ymPrefix}-01`),
+          where("date", "<=", `${ymPrefix}-31`)
+        );
+        const snap = await getDocs(qMonth);
+        const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        if (force) {
+          sharedTx = sharedTx.filter(t => !String(t.date || "").startsWith(ymPrefix));
+        }
+        sharedTx = mergeTxById(sharedTx, rows);
+        bookSet.add(ymPrefix);
+      }
+    }
+
+    async function fetchAllTransactionsForActiveBook(force = false) {
+      if (!currentUser) return;
+      const uid = currentUser.uid;
+      if (activeBookId === "personal") {
+        if (allPersonalFetched && !force) return;
+        const snap = await getDocs(collection(db, "users", uid, "transactions"));
+        personalTx = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        allPersonalFetched = true;
+      } else {
+        if (allSharedFetched.has(activeBookId) && !force) return;
+        const snap = await getDocs(collection(db, "sharedBooks", activeBookId, "transactions"));
+        sharedTx = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        allSharedFetched.add(activeBookId);
+      }
+    }
+
+    async function ensureCurrentSelectedMonthLoaded(force = false) {
+      const mLabel = selectMonth?.options?.[selectMonth.selectedIndex]?.text || "";
+      const ym = monthLabelToYmPrefix(mLabel);
+      if (!ym) return;
+      await fetchMonthTransactions(activeBookId, ym, force);
+    }
+
+    async function ensureRecentSixMonthsLoaded() {
+      const months = globalData?.assets?.months || [];
+      const recent = months.slice(Math.max(0, months.length - 6));
+      for (const lbl of recent) {
+        const ym = monthLabelToYmPrefix(lbl);
+        if (ym) await fetchMonthTransactions(activeBookId, ym, false);
+      }
+    }
+
     window.__FINANCE_APP__ = {
       getState: () => ({ currentUser, userProfile, globalData, hiddenAccounts, portfolioByMonth, categories, projects, presetCombos, sharedBooks, activeBookId, personalTx, sharedTx, forexRates }),
-      reloadAll: async () => { await loadAllCloudData(); },
+      reloadAll: async () => {
+        loadedPersonalMonths.clear();
+        loadedSharedMonths.clear();
+        allPersonalFetched = false;
+        allSharedFetched.clear();
+        await loadAllCloudData();
+      },
+      ensureMonthLoaded: async (ymPrefix, force = false) => {
+        await fetchMonthTransactions(activeBookId, ymPrefix, force);
+        renderAll();
+      },
+      ensureAllTxLoaded: async (force = false) => {
+        await fetchAllTransactionsForActiveBook(force);
+        renderAll();
+      },
+      upsertLocalTx: (txObj, bookId = activeBookId) => {
+        if (!txObj || !txObj.id) return;
+        if (!bookId || bookId === "personal") {
+          personalTx = mergeTxById(personalTx, [txObj]);
+        } else if (bookId === activeBookId) {
+          sharedTx = mergeTxById(sharedTx, [txObj]);
+        }
+        renderAll();
+      },
+      removeLocalTx: (txId, bookId = activeBookId) => {
+        if (!txId) return;
+        if (!bookId || bookId === "personal") {
+          personalTx = personalTx.filter(t => t.id !== txId);
+        } else if (bookId === activeBookId) {
+          sharedTx = sharedTx.filter(t => t.id !== txId);
+        }
+        renderAll();
+      },
       jumpToCurrentMonth: () => {
         const now = new Date();
         const key = now.getFullYear() * 100 + (now.getMonth() + 1);
@@ -966,8 +1091,10 @@
         if (selectMonth.value !== String(idx)) {
           selectMonth.value = String(idx);
           updateMonthDisplay();
-          window.dispatchEvent(new CustomEvent("finance:monthChanged"));
-          renderAll();
+          ensureCurrentSelectedMonthLoaded(false).then(() => {
+            window.dispatchEvent(new CustomEvent("finance:monthChanged"));
+            renderAll();
+          });
         }
         return true;
       },
@@ -1026,7 +1153,7 @@
     });
 
     document.querySelectorAll("nav .tabbar-item").forEach(btn => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         const target = btn.dataset.tab;
         if (!target) return;
         document.querySelectorAll(".tab-content").forEach(c => c.classList.add("hidden"));
@@ -1034,6 +1161,9 @@
         document.querySelectorAll("nav .tabbar-item").forEach(b => b.classList.remove("active"));
         btn.classList.add("active");
         if (window.lucide) lucide.createIcons();
+        if (target === "tab-stats") {
+          await ensureRecentSixMonthsLoaded();
+        }
         notifyRender();
       });
     });
@@ -1066,7 +1196,7 @@
       syncProjectCollapseUI();
     });
 
-    function shiftMonth(delta) {
+    async function shiftMonth(delta) {
       const len = selectMonth.options.length;
       if (!len) return;
       const cur = parseInt(selectMonth.value || "0", 10);
@@ -1074,6 +1204,7 @@
       if (next !== cur) {
         selectMonth.value = String(next);
         updateMonthDisplay();
+        await ensureCurrentSelectedMonthLoaded(false);
         window.dispatchEvent(new CustomEvent("finance:monthChanged"));
         renderAll();
       }
@@ -1098,14 +1229,16 @@
         </button>
       `).join("");
       listEl.querySelectorAll(".pick-book-btn").forEach(b => {
-        b.addEventListener("click", () => {
+        b.addEventListener("click", async () => {
           activeBookId = b.dataset.bid;
           selectBook.value = activeBookId;
           document.getElementById("txt-active-book").textContent = activeBookId === "personal"
             ? "個人帳本"
             : (sharedBooks.find(x => x.id === activeBookId)?.title || "共同帳本");
           document.getElementById("book-picker-modal").classList.add("hidden");
-          subscribeSharedTransactions(activeBookId);
+          sharedTx = [];
+          await ensureCurrentSelectedMonthLoaded(false);
+          renderAll();
         });
       });
       document.getElementById("book-picker-modal").classList.remove("hidden");
@@ -1203,8 +1336,12 @@
     });
 
     document.getElementById("btn-logout").addEventListener("click", () => {
-      if (unsubPersonalTx) unsubPersonalTx();
-      if (unsubSharedTx) unsubSharedTx();
+      loadedPersonalMonths.clear();
+      loadedSharedMonths.clear();
+      allPersonalFetched = false;
+      allSharedFetched.clear();
+      personalTx = [];
+      sharedTx = [];
       window.dispatchEvent(new CustomEvent("finance:logout"));
       signOut(auth);
     });
@@ -1220,6 +1357,7 @@
         fetchExchangeRates().then(() => renderAll());
         await loadAllCloudData();
         try { await window.__FINANCE_APP__.ensureCurrentMonth(); } catch (e) {}
+        await ensureCurrentSelectedMonthLoaded(false);
         window.__finDataReady = true;
         window.dispatchEvent(new CustomEvent("finance:dataReady"));
         if (new URLSearchParams(location.search).get("action") === "add") {
@@ -1232,23 +1370,6 @@
         document.getElementById("app").classList.add("hidden");
       }
     });
-
-    function subscribePersonalTransactions(uid) {
-      if (unsubPersonalTx) unsubPersonalTx();
-      unsubPersonalTx = onSnapshot(query(collection(db, "users", uid, "transactions")), (snap) => {
-        personalTx = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        renderAll();
-      });
-    }
-
-    function subscribeSharedTransactions(bookId) {
-      if (unsubSharedTx) { unsubSharedTx(); unsubSharedTx = null; }
-      if (!bookId || bookId === "personal") { sharedTx = []; renderAll(); return; }
-      unsubSharedTx = onSnapshot(query(collection(db, "sharedBooks", bookId, "transactions")), (snap) => {
-        sharedTx = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        renderAll();
-      });
-    }
 
     async function loadAllCloudData() {
       if (!currentUser) return;
@@ -1299,7 +1420,8 @@
         }
       } catch (e) {}
 
-      subscribePersonalTransactions(uid);
+      populateMonthsDropdown();
+      await ensureCurrentSelectedMonthLoaded(false);
 
       try {
         const booksMap = new Map();
@@ -1319,11 +1441,6 @@
         populateBookDropdown();
       } catch (e) {}
 
-      if (activeBookId !== "personal") {
-        subscribeSharedTransactions(activeBookId);
-      }
-
-      populateMonthsDropdown();
       renderAll();
     }
 
@@ -1398,6 +1515,7 @@
       populateMonthsDropdown();
       selectMonth.value = String(globalData.assets.months.indexOf(mName));
       updateMonthDisplay();
+      await ensureCurrentSelectedMonthLoaded(false);
       renderAll();
       window.showToast("已新增月份 " + mName);
     });
@@ -1759,6 +1877,7 @@
       }
       window.showToast("正在同步至 Google Sheet...");
       try {
+        await fetchAllTransactionsForActiveBook(false);
         const idTok = await currentUser.getIdToken();
         const res = await fetch(gasUrl, {
           method: "POST",
@@ -1927,7 +2046,7 @@
     })();
   </script>
 
-  <script type="module" src="./stage3-addons.js?v=9"></script>
-  <script type="module" src="./quick-entry.js?v=10"></script>
+  <script type="module" src="./stage3-addons.js?v=10"></script>
+  <script type="module" src="./quick-entry.js?v=11"></script>
 </body>
 </html>

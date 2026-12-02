@@ -188,16 +188,21 @@ const DEFAULT_PRESETS = [
   { label: "微糖純茶 45", type: "支出", amount: 45, mainCat: "飲食", subCat: "飲料/點心", account: "現金", name: "微糖純茶" }
 ];
 
+// 柔和莫蘭迪淡色系分類色票
 const CAT_COLORS = {
-  "飲食": "#f97316", "交通": "#0ea5e9", "購物": "#ec4899", "娛樂": "#8b5cf6",
-  "個人": "#14b8a6", "醫療": "#ef4444", "家居": "#6366f1", "家庭": "#f59e0b",
-  "生活": "#10b981", "學習": "#3b82f6", "貓咪": "#f43f5e", "其他": "#64748b"
+  "飲食": "#c98663", "交通": "#6694ad", "購物": "#be7a96", "娛樂": "#8e7eb3",
+  "個人": "#5e9c96", "醫療": "#c96f6b", "家居": "#7983b5", "家庭": "#c4965a",
+  "生活": "#639e85", "學習": "#678bb8", "貓咪": "#c77988", "其他": "#7c8899"
 };
 
-const AUTO_CAT_PALETTE = ["#f97316","#0ea5e9","#ec4899","#8b5cf6","#14b8a6","#ef4444","#6366f1","#eab308","#10b981","#3b82f6","#f43f5e","#a855f7","#06b6d4","#84cc16","#d946ef","#fb923c"];
+const AUTO_CAT_PALETTE = [
+  "#c98663","#6694ad","#be7a96","#8e7eb3","#5e9c96","#c96f6b",
+  "#7983b5","#bfa05a","#639e85","#678bb8","#c77988","#9c7fb0",
+  "#639ea8","#8ca367","#b37ca8","#cc9368"
+];
 function catColor(name) {
   if (name && CAT_COLORS[name]) return CAT_COLORS[name];
-  if (!name) return "#64748b";
+  if (!name) return "#7c8899";
   let h = 0;
   for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return AUTO_CAT_PALETTE[h % AUTO_CAT_PALETTE.length];
@@ -570,7 +575,7 @@ function patchLedgerAndBalances() {
         grpWrap.className = "space-y-1";
         if (ledgerViewMode === "month") {
           grpWrap.innerHTML = `
-            <div class="flex justify-between items-center px-2 py-0.5 text-xs font-bold text-slate-400">
+            <div class="flex justify-between items-center px-2 py-0.5 text-xs font-bold text-slate-400 border-b">
               <span>${esc(dKey)}</span>
               <span>日支出 NT$ ${Math.round(dayExp).toLocaleString()}</span>
             </div>`;
@@ -633,11 +638,14 @@ function patchLedgerAndBalances() {
               const bookId = state.activeBookId;
               if (isShared) await deleteDoc(doc(db, "sharedBooks", bookId, "transactions", tx.id));
               else await deleteDoc(doc(db, "users", uid, "transactions", tx.id));
+              window.__FINANCE_APP__?.removeLocalTx?.(tx.id, bookId);
               if (tx.hasPhoto) { PhotoDB.del(tx.id).catch(() => {}); revokePhotoUrlById(tx.id); }
 
               window.showToast("已刪除紀錄", false, async () => {
-                if (isShared) await addDoc(collection(db, "sharedBooks", bookId, "transactions"), backupCopy);
-                else await addDoc(collection(db, "users", uid, "transactions"), backupCopy);
+                const restoredRef = isShared
+                  ? await addDoc(collection(db, "sharedBooks", bookId, "transactions"), backupCopy)
+                  : await addDoc(collection(db, "users", uid, "transactions"), backupCopy);
+                window.__FINANCE_APP__?.upsertLocalTx?.({ id: restoredRef.id, ...backupCopy }, bookId);
                 window.showToast("已復原紀錄");
               });
             } else if (lockedAxis === "x" && curDx > 55) {
@@ -700,7 +708,7 @@ function patchLedgerAndBalances() {
       const card = document.createElement("div");
       card.className = "glass-card p-3 space-y-1 text-sm";
       const sub = items.reduce((sum, x) => sum + x.twdVal, 0);
-      card.innerHTML = `<div class="flex justify-between text-xs text-slate-400 font-bold mb-0.5"><span>${esc(cName)}</span><span>NT$ ${Math.round(sub).toLocaleString()}</span></div>`;
+      card.innerHTML = `<div class="flex justify-between text-xs text-slate-400 font-bold pb-1 border-b"><span>${esc(cName)}</span><span>NT$ ${Math.round(sub).toLocaleString()}</span></div>`;
       items.forEach(it => {
         card.innerHTML += `
           <div class="flex justify-between items-center py-1 border-b last:border-0">
@@ -775,7 +783,7 @@ function renderStatisticsCharts(state, monthAll, mIdx) {
     const legend = sortedCats.slice(0, 6).map(([cat, val]) => {
       const pct = Math.round((val / totalExp) * 100);
       const color = catColor(cat);
-      return `<div class="flex items-center justify-between text-xs py-0.5">
+      return `<div class="flex items-center justify-between text-xs py-0.5 border-b last:border-0">
         <span class="flex items-center gap-1.5 font-semibold"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${color}"></span>${esc(cat)}</span>
         <span class="text-slate-400 font-bold">${pct}% ($${Math.round(val).toLocaleString()})</span>
       </div>`;
@@ -877,7 +885,7 @@ function renderStatisticsCharts(state, monthAll, mIdx) {
   const delta = last.val - prev.val;
   const pct = prev.val !== 0 ? (delta / Math.abs(prev.val)) * 100 : 0;
   const up = delta >= 0;
-  const deltaHtml = `<div class="flex items-center justify-between text-xs font-semibold pt-1">
+  const deltaHtml = `<div class="flex items-center justify-between text-xs font-semibold pt-2 border-t">
       <span class="text-slate-400">較上月（${esc(prev.label)}）</span>
       <span style="color:${up ? "var(--green)" : "var(--red)"}">${up ? "▲ +" : "▼ -"}NT$ ${Math.abs(Math.round(delta)).toLocaleString()}（${up ? "+" : "-"}${Math.abs(pct).toFixed(1)}%）</span>
     </div>`;
@@ -886,12 +894,12 @@ function renderStatisticsCharts(state, monthAll, mIdx) {
     <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;overflow:visible">
       <defs>
         <linearGradient id="qe-nw-grad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" style="stop-color:var(--accent);stop-opacity:.28" />
+          <stop offset="0%" style="stop-color:var(--accent);stop-opacity:.22" />
           <stop offset="100%" style="stop-color:var(--accent);stop-opacity:0" />
         </linearGradient>
       </defs>
       <path d="${areaPath}" fill="url(#qe-nw-grad)" />
-      <polyline fill="none" style="stroke:var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${linePts}" />
+      <polyline fill="none" style="stroke:var(--accent)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" points="${linePts}" />
       ${marks}
       ${monthLabels}
     </svg>
@@ -981,7 +989,7 @@ function fanSetLine(id, a, b, color) {
   if (!a || !b) { el.classList.remove("on"); el._key = ""; return; }
   const key = `${a.x.toFixed(0)},${a.y.toFixed(0)}|${b.x.toFixed(0)},${b.y.toFixed(0)}`;
   el.setAttribute("d", fanCurve(a, b));
-  el.style.setProperty("--cc", color || "#0d8a80");
+  el.style.setProperty("--cc", color || "#528580");
   if (el._key !== key) {
     el.classList.remove("on");
     void el.getBoundingClientRect();
@@ -1640,8 +1648,10 @@ async function commitQuickTx(keepOpen) {
   recentCats = [selectedMainCat, ...recentCats.filter(c => c !== selectedMainCat)].slice(0, 8);
   saveLocalMeta();
 
-  const isShared = state.activeBookId !== "personal";
+  const bookId = state.activeBookId;
+  const isShared = bookId !== "personal";
   let savedTxId = null;
+  let finalTxRecord = null;
 
   if (editingTxSnapshot) {
     const origTime = editingTxSnapshot.time || `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
@@ -1667,9 +1677,10 @@ async function commitQuickTx(keepOpen) {
     };
     delete payload.id;
 
-    if (isShared) await updateDoc(doc(db, "sharedBooks", state.activeBookId, "transactions", editingTxSnapshot.id), payload);
+    if (isShared) await updateDoc(doc(db, "sharedBooks", bookId, "transactions", editingTxSnapshot.id), payload);
     else await updateDoc(doc(db, "users", uid, "transactions", editingTxSnapshot.id), payload);
     savedTxId = editingTxSnapshot.id;
+    finalTxRecord = { id: savedTxId, ...payload };
     editingTxSnapshot = null;
   } else {
     const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
@@ -1699,9 +1710,10 @@ async function commitQuickTx(keepOpen) {
     };
 
     const newRef = isShared
-      ? await addDoc(collection(db, "sharedBooks", state.activeBookId, "transactions"), payload)
+      ? await addDoc(collection(db, "sharedBooks", bookId, "transactions"), payload)
       : await addDoc(collection(db, "users", uid, "transactions"), payload);
     savedTxId = newRef.id;
+    finalTxRecord = { id: savedTxId, ...payload };
   }
 
   if (savedTxId) {
@@ -1715,6 +1727,10 @@ async function commitQuickTx(keepOpen) {
   resetPhotoUI();
   pendingInvoiceNo = "";
   renderInvoiceBadge();
+
+  if (finalTxRecord) {
+    window.__FINANCE_APP__?.upsertLocalTx?.(finalTxRecord, bookId);
+  }
 
   window.showToast(`已儲存 ${currentType} $${amt.toLocaleString()}`);
 
