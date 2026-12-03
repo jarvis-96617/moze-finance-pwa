@@ -1,10 +1,10 @@
-const CACHE_NAME = "finance-pwa-v13";
+const CACHE_NAME = "finance-pwa-v14";
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
   "./quick-entry.js?v=12",
-  "./stage3-addons.js?v=11",
+  "./stage3-addons.js?v=12",
   "./modern-theme.css?v=9",
   "./icon-192x192.png",
   "./icon-512x512.png"
@@ -62,7 +62,7 @@ self.addEventListener("fetch", (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(req))
+        .catch(() => caches.match(req).then((cached) => cached || caches.match("./index.html")))
     );
     return;
   }

@@ -176,6 +176,15 @@ function injectStage3Modals() {
           <label class="flex items-center gap-2"><input type="checkbox" id="chk-csv-recalc-bal" checked> <span>依全部紀錄加總（含初始金額）更新當月帳戶餘額</span></label>
         </div>
         <div id="csv-preview-box" class="hidden p-2.5 rounded-xl bg-slate-900/60 border space-y-1.5"></div>
+        <div id="csv-progress-wrap" class="hidden p-2.5 rounded-xl bg-slate-900/60 border space-y-1.5">
+          <div class="flex justify-between text-xs font-bold">
+            <span id="csv-progress-label" class="text-cyan-400">準備匯入...</span>
+            <span id="csv-progress-pct" class="text-slate-300">0%</span>
+          </div>
+          <div class="w-full h-2.5 rounded-full bg-slate-700/60 overflow-hidden">
+            <div id="csv-progress-bar" class="h-full rounded-full transition-all duration-150" style="width:0%;background:linear-gradient(90deg,#528580,#5b8291)"></div>
+          </div>
+        </div>
         <button id="btn-run-csv-import" disabled class="w-full py-2.5 rounded-xl btn-primary font-bold disabled:opacity-40">請先選擇 CSV 檔案</button>
       </div>
     </div>
@@ -193,6 +202,19 @@ function injectStage3Modals() {
   `;
   document.body.appendChild(wrap);
   bindCsvEvents();
+}
+
+function setCsvProgress(pct, labelText) {
+  const wrap = document.getElementById("csv-progress-wrap");
+  const bar = document.getElementById("csv-progress-bar");
+  const pctEl = document.getElementById("csv-progress-pct");
+  const lblEl = document.getElementById("csv-progress-label");
+  if (!wrap) return;
+  wrap.classList.remove("hidden");
+  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  if (bar) bar.style.width = `${clamped}%`;
+  if (pctEl) pctEl.textContent = `${clamped}%`;
+  if (lblEl && labelText) lblEl.textContent = labelText;
 }
 
 function buildTxFingerprint(item) {
@@ -229,7 +251,6 @@ function syncDraftBadgesUI() {
   if (dot) dot.classList.toggle("hidden", pendingDrafts.length === 0);
 }
 
-// 按需查詢待處理草稿（省去長期背景監聽器）
 async function fetchPendingDrafts(uid) {
   try {
     const q = query(collection(db, "users", uid, "drafts"), where("status", "==", "pending"));
@@ -525,6 +546,7 @@ function bindCsvEvents() {
 
   document.getElementById("inp-moze-csv").addEventListener("change", async (e) => {
     const file = e.target.files[0]; if (!file) return;
+    document.getElementById("csv-progress-wrap")?.classList.add("hidden");
     const buf = await file.arrayBuffer();
     let text = new TextDecoder("utf-8").decode(buf);
     if (!text.includes("帳戶")) { try { text = new TextDecoder("big5").decode(buf); } catch (err) {} }
@@ -581,12 +603,14 @@ function bindCsvEvents() {
     if (!parsedCsvRecords.length) return;
     const btn = document.getElementById("btn-run-csv-import");
     btn.disabled = true; btn.textContent = "匯入中...";
+    setCsvProgress(5, "正在讀取既有紀錄與比對重複...");
     const uid = auth.currentUser.uid;
     await window.__FINANCE_APP__?.ensureAllTxLoaded?.(false);
     const state = window.__FINANCE_APP__.getState();
     const accBalances = JSON.parse(btn.dataset.balances || "{}");
 
     if (document.getElementById("chk-csv-auto-cat").checked) {
+      setCsvProgress(10, "正在同步主類別與子類別...");
       const cats = state.categories;
       parsedCsvRecords.forEach(r => {
         if (r.type === "初始金額" || r.type === "餘額調整") return;
@@ -613,21 +637,30 @@ function bindCsvEvents() {
         }
       });
 
-      for (let i = 0; i < txToWrite.length; i += 400) {
-        const chunk = txToWrite.slice(i, i + 400);
-        btn.textContent = `匯入中 (${Math.min(i + chunk.length, txToWrite.length)} / ${txToWrite.length})...`;
-        const batch = writeBatch(db);
-        chunk.forEach(item => {
-          const newDocRef = doc(collection(db, "users", uid, "transactions"));
-          batch.set(newDocRef, item);
-          window.__FINANCE_APP__?.upsertLocalTx?.({ id: newDocRef.id, ...item }, "personal");
-        });
-        await batch.commit();
-        addedCount += chunk.length;
+      const total = txToWrite.length;
+      if (total === 0) {
+        setCsvProgress(100, `比對完成：略過重複 ${skippedCount} 筆，無需新增`);
+      } else {
+        for (let i = 0; i < total; i += 400) {
+          const chunk = txToWrite.slice(i, i + 400);
+          const doneSoFar = Math.min(i + chunk.length, total);
+          const pct = 15 + (doneSoFar / total) * 75;
+          btn.textContent = `匯入中 (${doneSoFar} / ${total})...`;
+          setCsvProgress(pct, `正在寫入明細（${doneSoFar} / ${total} 筆，已略過重複 ${skippedCount} 筆）`);
+          const batch = writeBatch(db);
+          chunk.forEach(item => {
+            const newDocRef = doc(collection(db, "users", uid, "transactions"));
+            batch.set(newDocRef, item);
+            window.__FINANCE_APP__?.upsertLocalTx?.({ id: newDocRef.id, ...item }, "personal");
+          });
+          await batch.commit();
+          addedCount += chunk.length;
+        }
       }
     }
 
     if (document.getElementById("chk-csv-recalc-bal").checked && state.globalData?.assets?.accounts) {
+      setCsvProgress(95, "正在更新當月帳戶餘額...");
       const mIdx = parseInt(document.getElementById("select-month").value || "0", 10);
       state.globalData.assets.accounts.forEach(acc => {
         if (accBalances[acc.name] !== undefined) acc.values[mIdx] = Math.round(accBalances[acc.name]);
@@ -635,6 +668,7 @@ function bindCsvEvents() {
       await setDoc(doc(db, "users", uid, "overview", "latest"), state.globalData, { merge: true });
     }
 
+    setCsvProgress(100, `匯入完成：新增 ${addedCount} 筆，略過重複 ${skippedCount} 筆`);
     window.__FINANCE_APP__.refreshView();
     document.getElementById("csv-modal").classList.add("hidden");
     btn.disabled = false;

@@ -307,6 +307,10 @@
         var el = Date.now() - t0;
         p += (88 - p) * 0.045;
         bar.style.width = p.toFixed(1) + "%";
+       if (!navigator.onLine) {
+  txt.textContent = "目前為離線模式，正在載入本機資料…";
+  if (el > 600) finish();
+}
         if (el > 3000) txt.textContent = "網路連線較慢，正在準備登入畫面…";
         if (el > 12000) finish();
       }, 60);
@@ -2445,7 +2449,7 @@
     })();
   </script>
 
-  <script type="module" src="./stage3-addons.js?v=11"></script>
+  <script type="module" src="./stage3-addons.js?v=12"></script>
   <script type="module" src="./quick-entry.js?v=12"></script>
 </body>
 </html>
