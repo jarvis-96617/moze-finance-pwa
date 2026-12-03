@@ -16,6 +16,8 @@ let notifyRules = [];
 let pendingDrafts = [];
 let stage3Booted = false;
 
+const yieldUI = () => new Promise((r) => setTimeout(r, 16));
+
 function ensurePhotoDbHandle() {
   if (window.__PhotoDB) return window.__PhotoDB;
   let dbp = null;
@@ -204,7 +206,7 @@ function injectStage3Modals() {
   bindCsvEvents();
 }
 
-function setCsvProgress(pct, labelText) {
+async function setCsvProgress(pct, labelText) {
   const wrap = document.getElementById("csv-progress-wrap");
   const bar = document.getElementById("csv-progress-bar");
   const pctEl = document.getElementById("csv-progress-pct");
@@ -215,6 +217,7 @@ function setCsvProgress(pct, labelText) {
   if (bar) bar.style.width = `${clamped}%`;
   if (pctEl) pctEl.textContent = `${clamped}%`;
   if (lblEl && labelText) lblEl.textContent = labelText;
+  await yieldUI();
 }
 
 function buildTxFingerprint(item) {
@@ -602,78 +605,98 @@ function bindCsvEvents() {
   document.getElementById("btn-run-csv-import").addEventListener("click", async () => {
     if (!parsedCsvRecords.length) return;
     const btn = document.getElementById("btn-run-csv-import");
-    btn.disabled = true; btn.textContent = "匯入中...";
-    setCsvProgress(5, "正在讀取既有紀錄與比對重複...");
-    const uid = auth.currentUser.uid;
-    await window.__FINANCE_APP__?.ensureAllTxLoaded?.(false);
-    const state = window.__FINANCE_APP__.getState();
-    const accBalances = JSON.parse(btn.dataset.balances || "{}");
+    btn.disabled = true;
+    btn.textContent = "準備匯入...";
+    try {
+      await setCsvProgress(3, "正在讀取雲端既有紀錄（資料量較大時約需數秒）...");
+      const uid = auth.currentUser.uid;
+      await window.__FINANCE_APP__?.ensureAllTxLoaded?.(false);
+      const state = window.__FINANCE_APP__.getState();
+      const accBalances = JSON.parse(btn.dataset.balances || "{}");
 
-    if (document.getElementById("chk-csv-auto-cat").checked) {
-      setCsvProgress(10, "正在同步主類別與子類別...");
-      const cats = state.categories;
-      parsedCsvRecords.forEach(r => {
-        if (r.type === "初始金額" || r.type === "餘額調整") return;
-        if (r.mainCat) {
-          if (!cats[r.mainCat]) cats[r.mainCat] = [];
-          if (r.subCat && !cats[r.mainCat].includes(r.subCat)) cats[r.mainCat].push(r.subCat);
+      if (document.getElementById("chk-csv-auto-cat").checked) {
+        await setCsvProgress(10, "正在同步主類別與子類別...");
+        const cats = state.categories;
+        parsedCsvRecords.forEach(r => {
+          if (r.type === "初始金額" || r.type === "餘額調整") return;
+          if (r.mainCat) {
+            if (!cats[r.mainCat]) cats[r.mainCat] = [];
+            if (r.subCat && !cats[r.mainCat].includes(r.subCat)) cats[r.mainCat].push(r.subCat);
+          }
+        });
+        await setDoc(doc(db, "users", uid, "settings", "preferences"), { categories: cats }, { merge: true });
+      }
+
+      let addedCount = 0, skippedCount = 0;
+      if (document.getElementById("chk-csv-import-tx").checked) {
+        await setCsvProgress(15, "正在建立重複比對索引...");
+        const existingKeys = new Set();
+        const existingList = state.personalTx || [];
+        for (let i = 0; i < existingList.length; i++) {
+          existingKeys.add(buildTxFingerprint(existingList[i]));
+          if (i % 2500 === 2499) await yieldUI();
         }
-      });
-      await setDoc(doc(db, "users", uid, "settings", "preferences"), { categories: cats }, { merge: true });
-    }
 
-    let addedCount = 0, skippedCount = 0;
-    if (document.getElementById("chk-csv-import-tx").checked) {
-      const existingKeys = new Set((state.personalTx || []).map(buildTxFingerprint));
-      const txToWrite = [];
-      parsedCsvRecords.forEach(r => {
-        if (r.type === "初始金額") return;
-        const fp = buildTxFingerprint(r);
-        if (existingKeys.has(fp)) {
-          skippedCount += 1;
+        const txToWrite = [];
+        for (let i = 0; i < parsedCsvRecords.length; i++) {
+          const r = parsedCsvRecords[i];
+          if (r.type !== "初始金額") {
+            const fp = buildTxFingerprint(r);
+            if (existingKeys.has(fp)) {
+              skippedCount += 1;
+            } else {
+              existingKeys.add(fp);
+              txToWrite.push({ ...r, importKey: fp, updatedAt: new Date().toISOString() });
+            }
+          }
+          if (i % 2500 === 2499) {
+            const scanPct = 15 + ((i + 1) / parsedCsvRecords.length) * 10;
+            await setCsvProgress(scanPct, `正在比對重複紀錄（${i + 1} / ${parsedCsvRecords.length}）...`);
+          }
+        }
+
+        const total = txToWrite.length;
+        if (total === 0) {
+          await setCsvProgress(92, `比對完成：已略過全部 ${skippedCount} 筆重複紀錄`);
         } else {
-          existingKeys.add(fp);
-          txToWrite.push({ ...r, importKey: fp, updatedAt: new Date().toISOString() });
-        }
-      });
-
-      const total = txToWrite.length;
-      if (total === 0) {
-        setCsvProgress(100, `比對完成：略過重複 ${skippedCount} 筆，無需新增`);
-      } else {
-        for (let i = 0; i < total; i += 400) {
-          const chunk = txToWrite.slice(i, i + 400);
-          const doneSoFar = Math.min(i + chunk.length, total);
-          const pct = 15 + (doneSoFar / total) * 75;
-          btn.textContent = `匯入中 (${doneSoFar} / ${total})...`;
-          setCsvProgress(pct, `正在寫入明細（${doneSoFar} / ${total} 筆，已略過重複 ${skippedCount} 筆）`);
-          const batch = writeBatch(db);
-          chunk.forEach(item => {
-            const newDocRef = doc(collection(db, "users", uid, "transactions"));
-            batch.set(newDocRef, item);
-            window.__FINANCE_APP__?.upsertLocalTx?.({ id: newDocRef.id, ...item }, "personal");
-          });
-          await batch.commit();
-          addedCount += chunk.length;
+          for (let i = 0; i < total; i += 400) {
+            const chunk = txToWrite.slice(i, i + 400);
+            const doneSoFar = Math.min(i + chunk.length, total);
+            const pct = 25 + (doneSoFar / total) * 65;
+            btn.textContent = `匯入中 (${doneSoFar} / ${total})...`;
+            await setCsvProgress(pct, `正在寫入明細（${doneSoFar} / ${total} 筆，已略過 ${skippedCount} 筆）`);
+            const batch = writeBatch(db);
+            chunk.forEach(item => {
+              const newDocRef = doc(collection(db, "users", uid, "transactions"));
+              batch.set(newDocRef, item);
+              window.__FINANCE_APP__?.upsertLocalTx?.({ id: newDocRef.id, ...item }, "personal");
+            });
+            await batch.commit();
+            addedCount += chunk.length;
+          }
         }
       }
-    }
 
-    if (document.getElementById("chk-csv-recalc-bal").checked && state.globalData?.assets?.accounts) {
-      setCsvProgress(95, "正在更新當月帳戶餘額...");
-      const mIdx = parseInt(document.getElementById("select-month").value || "0", 10);
-      state.globalData.assets.accounts.forEach(acc => {
-        if (accBalances[acc.name] !== undefined) acc.values[mIdx] = Math.round(accBalances[acc.name]);
-      });
-      await setDoc(doc(db, "users", uid, "overview", "latest"), state.globalData, { merge: true });
-    }
+      if (document.getElementById("chk-csv-recalc-bal").checked && state.globalData?.assets?.accounts) {
+        await setCsvProgress(95, "正在更新當月帳戶餘額...");
+        const mIdx = parseInt(document.getElementById("select-month").value || "0", 10);
+        state.globalData.assets.accounts.forEach(acc => {
+          if (accBalances[acc.name] !== undefined) acc.values[mIdx] = Math.round(accBalances[acc.name]);
+        });
+        await setDoc(doc(db, "users", uid, "overview", "latest"), state.globalData, { merge: true });
+      }
 
-    setCsvProgress(100, `匯入完成：新增 ${addedCount} 筆，略過重複 ${skippedCount} 筆`);
-    window.__FINANCE_APP__.refreshView();
-    document.getElementById("csv-modal").classList.add("hidden");
-    btn.disabled = false;
-    btn.textContent = `開始匯入全部 (${parsedCsvRecords.length} 筆)`;
-    window.showToast(`匯入完成：新增 ${addedCount} 筆，略過重複 ${skippedCount} 筆`);
+      await setCsvProgress(100, `匯入完成：新增 ${addedCount} 筆，略過重複 ${skippedCount} 筆`);
+      window.__FINANCE_APP__.refreshView();
+      setTimeout(() => document.getElementById("csv-modal").classList.add("hidden"), 600);
+      window.showToast(`匯入完成：新增 ${addedCount} 筆，略過重複 ${skippedCount} 筆`);
+    } catch (err) {
+      await setCsvProgress(0, "匯入發生錯誤：" + (err?.message || err));
+      window.showToast("匯入失敗：" + (err?.message || "請檢查網路或額度後再試"), true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = `開始匯入全部 (${parsedCsvRecords.length} 筆)`;
+    }
   });
 }
 
