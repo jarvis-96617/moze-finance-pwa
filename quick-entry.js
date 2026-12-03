@@ -328,7 +328,7 @@ function isSkippedAccount(state, acc) {
 function accountKind(acc) {
   return {
     isSec: (acc.category === "證券" || acc.name.includes("證券") || acc.name.includes("借券")),
-    isSpecial: (acc.name === "國泰嚕哪基金" || acc.name === "彰化銀行(房貸)" || acc.name.includes("專用基金") || acc.name.includes("房貸專戶"))
+    isSpecial: (acc.category === "專戶" || acc.name === "國泰嚕哪基金" || acc.name === "彰化銀行(房貸)" || acc.name.includes("專用基金") || acc.name.includes("房貸專戶"))
   };
 }
 function computeNetWorthForMonth(state, mIdx, monthStr) {
@@ -971,42 +971,109 @@ function getTopFanItems() {
   return top5;
 }
 
+let qeCatExpanded = false;
 let fanDrag = null;
 let fanExpanded = null;
 let fanHotMain = null;
 let fanHotSub = null;
 let fanOriginX = 0;
-const FAN_RING_R = [196, 258, 320];
-const FAN_NODE_W = 84, FAN_NODE_H = 40;
+const FAN_RING_R = [214, 272, 330, 388, 446];
+const FAN_SEP_R = 184;          // 主類別 / 子類別 之間的分隔細線半徑
+const FAN_NODE_H = 44;
+const SVG_NS = "http://www.w3.org/2000/svg";
 
-function fanSubLayout(count, parentDeg, vw, originX) {
+// 主類別位置：內外兩圈交錯排列，避免相鄰按鈕左右疊在一起
+function fanMainPos(i, n) {
+  const cnt = Math.max(2, n);
+  const deg = -165 + (150 * i) / (cnt - 1);
+  const rad = (deg * Math.PI) / 180;
+  const r = i % 2 === 0 ? 92 : 160;
+  return { deg, fx: Math.cos(rad) * r, fy: Math.sin(rad) * r };
+}
+function fanLabelW(label) { return Math.min(124, 34 + 14 * String(label || "").length); }
+function fanBounds(vw, originX) {
   const ox = originX || vw / 2;
-  const minFx = -(ox - 46), maxFx = vw - ox - 46;
-  const mains = [];
-  for (let i = 0; i < 6; i++) {
-    const rad = ((-150 + (120 * i) / 5) * Math.PI) / 180;
-    mains.push({ fx: Math.cos(rad) * 108, fy: Math.sin(rad) * 108 });
+  return { minFx: -(ox - 44), maxFx: vw - ox - 44, maxUp: Math.max(260, window.innerHeight - 190) };
+}
+function fanRingPoints(r, vw, originX) {
+  const b = fanBounds(vw, originX), pts = [];
+  for (let deg = -176; deg <= -4; deg += 1.5) {
+    const rad = (deg * Math.PI) / 180;
+    const fx = Math.cos(rad) * r, fy = Math.sin(rad) * r;
+    if (fx < b.minFx - 20 || fx > b.maxFx + 20 || -fy > b.maxUp + 20) { pts.push(null); continue; }
+    pts.push([fx, fy]);
   }
+  return pts;
+}
+function fanRingPath(r, vw, originX) {
+  let d = "", pen = false;
+  fanRingPoints(r, vw, originX).forEach(pt => {
+    if (!pt) { pen = false; return; }
+    d += `${pen ? "L" : "M"}${pt[0].toFixed(1)},${pt[1].toFixed(1)} `;
+    pen = true;
+  });
+  return d.trim();
+}
+function fanDrawRings(usedRings) {
+  const svg = document.getElementById("qe-fan-svg");
+  if (!svg) return;
+  svg.querySelectorAll(".qe-ring").forEach(n => n.remove());
+  const vw = window.innerWidth;
+  const add = (r, cls) => {
+    const d = fanRingPath(r, vw, fanOriginX);
+    if (!d) return;
+    const el = document.createElementNS(SVG_NS, "path");
+    el.setAttribute("d", d);
+    el.setAttribute("class", "qe-ring " + cls);
+    svg.insertBefore(el, svg.firstChild);
+  };
+  add(FAN_SEP_R, "sep");
+  [...usedRings].sort((a, b) => a - b).forEach(ri => add(FAN_RING_R[ri] + 29, "orbit"));
+}
+
+function fanSubLayout(subs, parentDeg, vw, originX) {
+  const count = subs.length;
+  const b = fanBounds(vw, originX);
+  const mains = [];
+  for (let i = 0; i < 6; i++) mains.push({ ...fanMainPos(i, 6), w: 96 });
+
+  const widths = subs.map(fanLabelW);
+  const avgW = widths.reduce((a, c) => a + c, 0) / (widths.length || 1);
+  const maxW = Math.max(...widths, 60);
+  const baseW = Math.min(maxW, avgW * 1.25 + 8);
+
   const cands = [];
   FAN_RING_R.forEach((r, ri) => {
-    for (let deg = -165; deg <= -15; deg += 3) {
+    for (let deg = -168; deg <= -12; deg += 3) {
       const rad = (deg * Math.PI) / 180;
       const fx = Math.cos(rad) * r, fy = Math.sin(rad) * r;
-      if (fx < minFx || fx > maxFx) continue;
-      cands.push({ ri, deg, fx, fy, score: Math.abs(deg - parentDeg) + ri * 45 });
+      if (fx < b.minFx || fx > b.maxFx || -fy > b.maxUp) continue;
+      cands.push({ ri, deg, fx, fy, w: baseW, score: Math.abs(deg - parentDeg) + ri * 45 });
     }
   });
   cands.sort((x, y) => x.score - y.score);
-  const hit = (a, b) => Math.abs(a.fx - b.fx) < FAN_NODE_W && Math.abs(a.fy - b.fy) < FAN_NODE_H;
-  const chosen = [];
-  for (const c of cands) {
+
+  const overlap = (a, o, f) =>
+    Math.abs(a.fx - o.fx) < ((a.w + o.w) / 2) * f + 6 && Math.abs(a.fy - o.fy) < FAN_NODE_H * Math.max(f, .8);
+
+  let chosen = [];
+  for (const f of [1, .88, .76, .64]) {
+    chosen = [];
+    for (const c of cands) {
+      if (chosen.length >= count) break;
+      if (mains.some(m => overlap(c, m, f))) continue;
+      if (chosen.some(o => overlap(c, o, f))) continue;
+      chosen.push(c);
+    }
     if (chosen.length >= count) break;
-    if (mains.some(m => hit(c, m))) continue;
-    if (chosen.some(o => hit(c, o))) continue;
-    chosen.push(c);
+  }
+  // 保底：位置不夠時，一律往外圈補，確保每個子類別都看得到
+  if (chosen.length < count) {
+    const rest = cands.filter(c => !chosen.includes(c));
+    for (const c of rest) { if (chosen.length >= count) break; chosen.push(c); }
   }
   chosen.sort((x, y) => x.ri - y.ri || x.deg - y.deg);
-  return chosen.map((c, i) => ({ i, fx: c.fx, fy: c.fy }));
+  return chosen.map((c, i) => ({ i, fx: c.fx, fy: c.fy, ri: c.ri }));
 }
 
 function fanTick() {
@@ -1076,7 +1143,8 @@ function setFanHot(mainNode, subNode) {
 
 function collapseFanSubs() {
   const layer = document.getElementById("qe-fan-layer");
-  if (layer) layer.querySelectorAll(".qe-sub").forEach(n => n.remove());
+  if (layer) { layer.querySelectorAll(".qe-sub").forEach(n => n.remove()); layer.classList.remove("has-sub"); }
+  document.querySelectorAll("#qe-fan-svg .qe-ring").forEach(n => n.remove());
   if (fanExpanded) fanExpanded.classList.remove("is-parent");
   fanExpanded = null;
   fanHotSub = null;
@@ -1095,7 +1163,10 @@ function expandFanSubs(node) {
   if (!layer || !it || it.isMore || !it.subs || !it.subs.length) { updateFanHint(); return; }
   fanExpanded = node;
   node.classList.add("is-parent");
-  fanSubLayout(it.subs.length, node._deg, window.innerWidth, fanOriginX).forEach(p => {
+  const layout = fanSubLayout(it.subs, node._deg, window.innerWidth, fanOriginX);
+  layer.classList.add("has-sub");
+  fanDrawRings(new Set(layout.map(p => p.ri)));
+  layout.forEach(p => {
     const sub = it.subs[p.i];
     const n = document.createElement("button");
     n.type = "button";
@@ -1172,10 +1243,9 @@ function openFanMenu() {
   if (!fanLayer || !backdrop) return;
 
   const items = getTopFanItems();
-  const radius = 108;
-  const startDeg = -150, endDeg = -30;
   fanLayer.innerHTML = '<svg id="qe-fan-svg" aria-hidden="true"><path id="qe-line-stem" pathLength="1"></path><path id="qe-line-sub" pathLength="1"></path></svg>';
   fanExpanded = null; fanHotMain = null; fanHotSub = null;
+  fanLayer.classList.remove("has-sub");
 
   const br = btn ? btn.getBoundingClientRect() : null;
   if (br && br.width) {
@@ -1188,10 +1258,8 @@ function openFanMenu() {
   }
 
   items.forEach((it, i) => {
-    const deg = startDeg + ((endDeg - startDeg) * i) / (items.length - 1);
-    const rad = (deg * Math.PI) / 180;
-    const fx = Math.cos(rad) * radius;
-    const fy = Math.sin(rad) * radius;
+    const mp = fanMainPos(i, items.length);
+    const deg = mp.deg, fx = mp.fx, fy = mp.fy;
     const node = document.createElement("button");
     node.type = "button";
     node.className = `qe-fan-node qe-main ${it.isMore ? "is-more" : ""}`;
@@ -1333,84 +1401,83 @@ function buildQuickEntryUI() {
   sheet.setAttribute("aria-modal", "true");
   sheet.className = "hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4";
   sheet.innerHTML = `
-    <div id="qe-sheet-card" class="qe-sheet w-full max-w-md p-3 space-y-1.5 overflow-y-auto text-xs">
-      <div id="qe-grabber-zone" class="pb-0.5 flex flex-col items-center cursor-grab">
+    <div id="qe-sheet-card" class="qe-sheet w-full max-w-md text-xs">
+      <div id="qe-grabber-zone" class="flex flex-col items-center cursor-grab pt-1.5">
         <div class="w-10 h-1.5 rounded-full bg-slate-400/40"></div>
       </div>
 
-      <div class="flex items-center justify-between gap-2 pb-1 border-b">
-        <div class="flex gap-1 bg-slate-800/40 p-1 rounded-2xl">
-          ${["支出", "收入", "轉帳"].map(t => `<button data-qtype="${t}" class="qe-type-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">${t}</button>`).join("")}
-        </div>
-        <div class="flex items-center gap-1.5">
-          <div id="qe-photo-preview" class="hidden shrink-0">
-            <div class="flex items-center gap-1">
-              <img id="qe-photo-thumb" alt="" class="w-8 h-8 rounded-lg object-cover">
-              <button type="button" id="qe-photo-remove" aria-label="移除照片" class="text-rose-400 font-bold px-1">×</button>
+      <div class="qe-head">
+        <button id="qe-close-btn" type="button" aria-label="關閉視窗" class="qe-round-btn"><i data-lucide="x" class="w-5 h-5"></i></button>
+        <div class="qe-title" id="qe-title">新增記錄</div>
+        <button id="qe-save-top" type="button" aria-label="儲存" class="qe-round-btn"><i data-lucide="check" class="w-5 h-5"></i></button>
+      </div>
+
+      <div class="qe-tabs">
+        ${["支出", "收入", "轉帳"].map(t => `<button type="button" data-qtype="${t}" class="qe-type-btn">${t}</button>`).join("")}
+        <button id="qe-more-toggle" type="button" class="hidden" aria-hidden="true" tabindex="-1">進階欄位</button>
+      </div>
+
+      <div id="qe-body">
+        <div class="flex items-center gap-1.5 overflow-x-auto" id="qe-presets-bar"></div>
+
+        <div id="qe-main-chips" class="qe-cat-grid"></div>
+        <div id="qe-sub-chips" class="flex flex-wrap items-center gap-1.5"></div>
+
+        <div class="qe-amt-row">
+          <div class="qe-photo-wrap">
+            <label for="qe-photo-inp" title="附加照片（只存在這台裝置）" class="qe-photo-tile"><i data-lucide="camera" class="w-6 h-6"></i><span>照片</span></label>
+            <input type="file" id="qe-photo-inp" accept="image/*" class="hidden">
+            <div id="qe-photo-preview" class="hidden qe-photo-prev">
+              <img id="qe-photo-thumb" alt="">
+              <button type="button" id="qe-photo-remove" aria-label="移除照片">×</button>
             </div>
           </div>
-          <label for="qe-photo-inp" title="附加照片（只存在這台裝置）" class="p-1.5 rounded-xl btn-secondary cursor-pointer inline-flex items-center"><i data-lucide="camera" class="w-4 h-4"></i></label>
-          <input type="file" id="qe-photo-inp" accept="image/*" class="hidden">
-          <button id="qe-more-toggle" class="px-2.5 py-1.5 rounded-xl btn-secondary text-xs font-bold">進階欄位</button>
-          <button id="qe-close-btn" aria-label="關閉視窗" class="p-1.5 text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+          <div class="qe-amt-col">
+            <div class="qe-amt-box">
+              <span class="qe-cur-pill" id="qe-cur-label">TWD</span>
+              <div id="qe-amount-display" class="qe-amount">0</div>
+            </div>
+            <div class="qe-name-box">
+              <input type="text" id="qe-name-input" placeholder="名稱（可選）">
+              <button type="button" id="qe-save-combo-btn" class="qe-star" title="存為雲端常用組合" aria-label="存為常用組合"><i data-lucide="star" class="w-4 h-4"></i></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="qe-summary" id="qe-sel-summary">支出 · 飲食 · 午餐</div>
+        <div id="qe-invoice-badge-wrap" class="hidden"></div>
+
+        <div id="qe-advanced-panel" class="qe-field-grid">
+          <label class="qe-field"><span>帳戶</span><select id="qe-acc-sel" aria-label="選擇帳戶"></select></label>
+          <label class="qe-field"><span>額外費用（手續費）</span><input type="number" inputmode="decimal" id="qe-fee-inp" aria-label="手續費" placeholder="0"></label>
+          <div id="qe-xfer-to-wrap" class="qe-field full hidden"><span>轉入帳戶</span><select id="qe-to-acc-sel" aria-label="轉入帳戶"></select></div>
+          <label class="qe-field"><span>商家</span><input type="text" id="qe-merchant-inp" aria-label="商家" placeholder="選填"></label>
+          <label class="qe-field"><span>專案</span><select id="qe-proj-sel" aria-label="專案"></select></label>
+          <div class="qe-field full qe-date-field">
+            <span>日期</span>
+            <div class="flex items-center gap-1.5 min-w-0">
+              <button type="button" id="qe-date-today" class="px-2.5 py-1.5 rounded-xl btn-primary text-xs font-bold shrink-0">今天</button>
+              <button type="button" id="qe-date-yest" class="px-2.5 py-1.5 rounded-xl btn-secondary text-xs font-bold shrink-0">昨天</button>
+              <input type="date" id="qe-date-inp" aria-label="選擇日期" class="qe-date-input">
+            </div>
+          </div>
+          <label class="qe-field"><span>時間</span><input type="time" id="qe-time-inp" aria-label="時間"></label>
+          <label class="qe-field"><span>標籤</span><input type="text" id="qe-tags-inp" aria-label="標籤" placeholder="#標籤"></label>
         </div>
       </div>
 
-      <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5" id="qe-presets-bar"></div>
-
-      <div class="p-2.5 rounded-2xl bg-slate-800/40 border flex items-center justify-between gap-2 min-w-0">
-        <div class="min-w-0 flex-1">
-          <div class="text-xs font-bold text-cyan-400 truncate" id="qe-sel-summary">支出 · 飲食 · 午餐</div>
-          <input type="text" id="qe-name-input" class="mt-1 px-2.5 py-1 w-full" placeholder="備註名稱（可選）">
-          <div id="qe-invoice-badge-wrap" class="hidden mt-1"></div>
+      <div id="qe-keypad-wrap">
+        <div class="qe-pad">
+          ${["7","8","9","⌫","4","5","6","×","1","2","3","÷",".","0","-","+"].map(k => `
+            <button type="button" data-key="${k}" class="qe-key-btn">${esc(k)}</button>
+          `).join("")}
         </div>
-        <div class="text-right shrink-0">
-          <div class="text-xs font-bold text-slate-400" id="qe-cur-label">TWD</div>
-          <div id="qe-amount-display" class="text-2xl font-extrabold tracking-tight text-cyan-400">0</div>
+        <div class="qe-pad">
+          <button type="button" data-key="C" class="qe-key-btn">C</button>
+          <button type="button" data-key="=" class="qe-key-btn font-extrabold">=</button>
+          <button id="qe-save-again-btn" type="button" class="btn-secondary">再記一筆</button>
+          <button id="qe-save-btn" type="button" class="btn-primary">完成儲存</button>
         </div>
-      </div>
-
-      <div class="min-w-0">
-        <select id="qe-acc-sel" aria-label="選擇帳戶" class="w-full p-1.5 font-bold"></select>
-      </div>
-
-      <div id="qe-xfer-to-wrap" class="hidden min-w-0">
-        <span class="text-xs text-cyan-400 font-bold">轉入帳戶</span>
-        <select id="qe-to-acc-sel" aria-label="轉入帳戶" class="w-full p-2 mt-1 font-bold"></select>
-      </div>
-
-      <div class="flex items-center gap-1.5 min-w-0 max-w-full">
-        <button type="button" id="qe-date-today" class="px-2.5 py-1.5 rounded-xl btn-primary text-xs font-bold shrink-0">今天</button>
-        <button type="button" id="qe-date-yest" class="px-2.5 py-1.5 rounded-xl btn-secondary text-xs font-bold shrink-0">昨天</button>
-        <input type="date" id="qe-date-inp" aria-label="選擇日期" class="qe-date-input">
-      </div>
-
-      <div class="space-y-1.5 min-w-0">
-        <div id="qe-main-chips" class="flex items-center gap-1.5 overflow-x-auto pb-0.5"></div>
-        <div id="qe-sub-chips" class="flex items-center gap-1.5 overflow-x-auto pb-0.5"></div>
-      </div>
-
-      <div id="qe-advanced-panel" class="hidden p-2 rounded-2xl bg-slate-800/40 border space-y-1.5">
-        <div class="grid grid-cols-3 gap-1.5">
-          <select id="qe-proj-sel" aria-label="專案" class="w-full min-w-0"></select>
-          <input type="number" inputmode="decimal" id="qe-fee-inp" aria-label="手續費" class="w-full min-w-0" placeholder="手續費">
-          <input type="text" id="qe-tags-inp" aria-label="標籤" class="w-full min-w-0" placeholder="#標籤">
-        </div>
-        <button id="qe-save-combo-btn" class="w-full py-1.5 rounded-xl btn-secondary font-semibold">存為雲端常用組合</button>
-      </div>
-
-      <div id="qe-keypad-wrap" class="space-y-1.5">
-      <div class="grid grid-cols-4 gap-1.5">
-        ${["7","8","9","⌫","4","5","6","×","1","2","3","÷","C","0","+","-"].map(k => `
-          <button type="button" data-key="${k}" class="qe-key-btn rounded-2xl">${esc(k)}</button>
-        `).join("")}
-      </div>
-
-      <div class="grid grid-cols-3 gap-1.5">
-        <button type="button" data-key="=" class="qe-key-btn rounded-2xl font-extrabold">=</button>
-        <button id="qe-save-again-btn" class="py-2.5 rounded-2xl btn-secondary text-sm font-bold">再記一筆</button>
-        <button id="qe-save-btn" class="py-2.5 rounded-2xl btn-primary text-sm font-bold">完成儲存</button>
-      </div>
       </div>
     </div>
   `;
@@ -1471,6 +1538,7 @@ function buildQuickEntryUI() {
   document.getElementById("qe-acc-sel").addEventListener("change", () => updateQuickSummary());
   document.getElementById("qe-to-acc-sel").addEventListener("change", () => updateQuickSummary());
   document.getElementById("qe-save-btn").addEventListener("click", () => commitQuickTx(false));
+  document.getElementById("qe-save-top").addEventListener("click", () => commitQuickTx(false));
   document.getElementById("qe-save-again-btn").addEventListener("click", () => commitQuickTx(true));
   document.getElementById("qe-save-combo-btn").addEventListener("click", saveCurrentAsPreset);
 }
@@ -1479,6 +1547,7 @@ function setQuickType(t) {
   currentType = t;
   document.querySelectorAll(".qe-type-btn").forEach(b => {
     const active = b.dataset.qtype === t;
+    b.classList.toggle("is-on", active);
     b.classList.toggle("bg-cyan-500/25", active);
     b.classList.toggle("text-cyan-400", active);
   });
@@ -1499,6 +1568,10 @@ function handleCalcKey(k) {
   else if (k === "=") {
     const res = evaluateSafeMath(calcExpr);
     calcExpr = isFinite(res) ? String(Math.round(res * 100) / 100) : "";
+  } else if (k === ".") {
+    const seg = calcExpr.split(/[+\-×÷*/]/).pop();
+    if (seg.includes(".")) return;
+    calcExpr += seg === "" ? "0." : ".";
   } else {
     calcExpr += k;
   }
@@ -1551,6 +1624,12 @@ function openQuickSheet(editTx, presetSeed) {
   document.getElementById("qe-date-yest").className = `px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0 ${dateInp.value === formatIsoDate(new Date(Date.now() - 86400000)) ? "btn-primary" : "btn-secondary"}`;
 
   document.getElementById("qe-name-input").value = seed?.name || "";
+  document.getElementById("qe-merchant-inp").value = editTx?.merchant || seed?.merchant || "";
+  {
+    const nowD = new Date();
+    document.getElementById("qe-time-inp").value = editTx?.time || `${String(nowD.getHours()).padStart(2, "0")}:${String(nowD.getMinutes()).padStart(2, "0")}`;
+  }
+  document.getElementById("qe-title").textContent = editTx ? "編輯記錄" : "新增記錄";
   document.getElementById("qe-fee-inp").value = editTx?.fee || "";
   document.getElementById("qe-tags-inp").value = editTx?.tags || "";
   document.getElementById("qe-amount-display").textContent = calcExpr || "0";
@@ -1616,18 +1695,35 @@ function renderCategoryChips() {
   const mRow = document.getElementById("qe-main-chips");
   const sRow = document.getElementById("qe-sub-chips");
 
-  mRow.innerHTML = orderedMains.map(m => `
-    <button type="button" data-m="${esc(m)}" style="--cc:${catColor(m)}" class="qe-m-chip qe-cat-chip shrink-0 px-3 py-1 rounded-full text-xs font-bold ${m === selectedMainCat ? "is-on" : ""}"><span class="qe-cat-dot"></span>${esc(m)}</button>
-  `).join("");
+  const LIMIT = 10;
+  let visible = orderedMains;
+  const needToggle = orderedMains.length > LIMIT;
+  if (needToggle && !qeCatExpanded) {
+    visible = orderedMains.slice(0, LIMIT - 1);
+    if (selectedMainCat && !visible.includes(selectedMainCat) && orderedMains.includes(selectedMainCat)) {
+      visible[visible.length - 1] = selectedMainCat;
+    }
+  }
+  mRow.innerHTML = visible.map(m => `
+    <button type="button" data-m="${esc(m)}" style="--cc:${catColor(m)}" class="qe-m-chip qe-cat-tile ${m === selectedMainCat ? "is-on" : ""}">
+      <span class="qe-cat-ico">${esc(Array.from(m)[0] || "?")}</span><span class="qe-cat-name">${esc(m)}</span>
+    </button>
+  `).join("") + (needToggle ? `
+    <button type="button" data-toggle="1" class="qe-cat-tile more">
+      <span class="qe-cat-ico">${qeCatExpanded ? "︿" : "﹀"}</span><span class="qe-cat-name">${qeCatExpanded ? "收合" : "更多"}</span>
+    </button>` : "");
 
   const subs = cats[selectedMainCat] || ["一般"];
   if (!subs.includes(selectedSubCat)) selectedSubCat = subs[0] || "一般";
   sRow.style.setProperty("--cc", catColor(selectedMainCat));
   sRow.classList.add("qe-sub-row");
   sRow.innerHTML = subs.map((sub, i) => `
-    <button type="button" data-s="${esc(sub)}" style="--cc:${catColor(selectedMainCat)}" class="qe-s-chip qe-sub-chip shrink-0 px-3 py-1 rounded-lg text-xs font-semibold ${i % 2 ? "alt" : ""} ${sub === selectedSubCat ? "is-on" : ""}">${esc(sub)}</button>
+    <button type="button" data-s="${esc(sub)}" style="--cc:${catColor(selectedMainCat)}" class="qe-s-chip qe-sub-chip px-3 py-1.5 rounded-lg text-xs font-semibold ${i % 2 ? "alt" : ""} ${sub === selectedSubCat ? "is-on" : ""}">${esc(sub)}</button>
   `).join("");
 
+  mRow.querySelectorAll("[data-toggle]").forEach(b => {
+    b.addEventListener("click", () => { qeCatExpanded = !qeCatExpanded; renderCategoryChips(); });
+  });
   mRow.querySelectorAll(".qe-m-chip").forEach(b => {
     b.addEventListener("click", () => {
       selectedMainCat = b.dataset.m;
@@ -1699,6 +1795,8 @@ async function commitQuickTx(keepOpen) {
   const tagsVal = document.getElementById("qe-tags-inp").value.trim() || "";
   const feeVal = parseFloat(document.getElementById("qe-fee-inp").value) || 0;
   const pickedDate = document.getElementById("qe-date-inp").value || formatIsoDate(now);
+  const merchantVal = document.getElementById("qe-merchant-inp").value.trim();
+  const timeInpVal = document.getElementById("qe-time-inp").value || "";
 
   selectedIsoDay = pickedDate;
   ledgerViewMode = "day";
@@ -1712,7 +1810,7 @@ async function commitQuickTx(keepOpen) {
   let finalTxRecord = null;
 
   if (editingTxSnapshot) {
-    const origTime = editingTxSnapshot.time || `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    const origTime = timeInpVal || editingTxSnapshot.time || `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
     const parsedTs = Date.parse(`${pickedDate.replace(/-/g, "/")} ${origTime}`);
     const payload = {
       ...editingTxSnapshot,
@@ -1725,6 +1823,7 @@ async function commitQuickTx(keepOpen) {
       mainCat: selectedMainCat,
       subCat: selectedSubCat,
       name: nameVal,
+      merchant: merchantVal,
       date: pickedDate,
       time: origTime,
       ts: !isNaN(parsedTs) ? parsedTs : (editingTxSnapshot.ts || Date.now()),
@@ -1741,7 +1840,7 @@ async function commitQuickTx(keepOpen) {
     finalTxRecord = { id: savedTxId, ...payload };
     editingTxSnapshot = null;
   } else {
-    const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    const timeStr = timeInpVal || `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
     const parsedTs = Date.parse(`${pickedDate.replace(/-/g, "/")} ${timeStr}`);
     const payload = {
       type: currentType,
@@ -1754,7 +1853,7 @@ async function commitQuickTx(keepOpen) {
       mainCat: selectedMainCat,
       subCat: selectedSubCat,
       name: nameVal,
-      merchant: "",
+      merchant: merchantVal,
       date: pickedDate,
       time: timeStr,
       ts: !isNaN(parsedTs) ? parsedTs : Date.now(),
@@ -1796,6 +1895,7 @@ async function commitQuickTx(keepOpen) {
     calcExpr = "";
     document.getElementById("qe-amount-display").textContent = "0";
     document.getElementById("qe-name-input").value = "";
+    document.getElementById("qe-merchant-inp").value = "";
   } else {
     document.getElementById("qe-modal").classList.add("hidden");
   }

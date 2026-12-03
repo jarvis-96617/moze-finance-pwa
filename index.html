@@ -17,14 +17,23 @@
     (function () {
       var KEY = 'themeMode', mq = window.matchMedia('(prefers-color-scheme: dark)');
       function mode() { try { return localStorage.getItem(KEY) || 'auto'; } catch (e) { return 'auto'; } }
+      // 每次重新查詢系統外觀（iOS 主畫面 App 可能沿用舊的查詢結果）
+      function sysDark() { try { return window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { return mq.matches; } }
+      function isNight() { var h = new Date().getHours(); return h < 6 || h >= 18; }
       function apply() {
-        var m = mode(), dark = (m === 'dark') || (m === 'auto' && mq.matches);
+        var m = mode(), dark = (m === 'dark') || (m === 'auto' && sysDark()) || (m === 'time' && isNight());
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
         var meta = document.getElementById('meta-theme-color');
         if (meta) meta.setAttribute('content', dark ? '#101520' : '#f6f7f9');
       }
       window.__applyTheme = apply; apply();
       if (mq.addEventListener) mq.addEventListener('change', apply); else if (mq.addListener) mq.addListener(apply);
+      // 回到前景 / 從背景還原 / 視窗大小改變時，重新判斷一次
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) apply(); });
+      window.addEventListener('pageshow', apply);
+      window.addEventListener('focus', apply);
+      window.addEventListener('resize', apply);
+      setInterval(function () { if (mode() === 'time') apply(); }, 300000);
 
       var tt, undoHandler = null;
       window.showToast = function (msg, isErr, onUndo) {
@@ -308,7 +317,7 @@
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=10">
+  <link rel="stylesheet" href="modern-theme.css?v=11">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
@@ -606,6 +615,11 @@
               </div>
             </div>
             <div class="text-xs text-slate-400" id="txt-fx-rates"></div>
+            <div id="sheet-sync-row" class="hidden flex items-center gap-1.5 pt-2 border-t text-xs">
+              <span class="text-slate-400 flex-1 min-w-0">Google Sheet 同步（修改後會自動推送）</span>
+              <button id="btn-sheet-pull" type="button" class="btn-secondary px-2.5 py-1 rounded-lg font-semibold shrink-0">從 Sheet 載入</button>
+              <button id="btn-sheet-push" type="button" class="btn-secondary px-2.5 py-1 rounded-lg font-semibold shrink-0">推送到 Sheet</button>
+            </div>
           </div>
           <div id="assets-list" class="space-y-2"></div>
         </div>
@@ -640,12 +654,18 @@
 
         <div id="sub-cardgap" class="asset-sub-panel hidden space-y-2">
           <div class="glass-card p-3 space-y-2">
-            <h3 class="text-sm font-semibold pb-1.5 border-b">信用卡扣款帳戶「補水」試算</h3>
+            <div class="flex justify-between items-center pb-1.5 border-b">
+              <h3 class="text-sm font-semibold">信用卡扣款帳戶「補水」試算</h3>
+              <button id="btn-add-card-account" type="button" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">+ 新增信用卡</button>
+            </div>
             <div id="card-gap-list" class="space-y-2"></div>
           </div>
         </div>
 
         <div id="sub-luna" class="asset-sub-panel hidden space-y-2">
+          <div class="flex justify-end">
+            <button id="btn-add-fund-account" type="button" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">+ 新增專戶</button>
+          </div>
           <div id="pet-fund-card" class="glass-card p-3 space-y-2">
             <div class="flex justify-between items-center">
               <div><h3 class="text-base font-bold" id="txt-pet-fund-title">寵物專用基金</h3><p class="text-xs text-slate-400" id="txt-pet-fund-acc">專用基金帳戶</p></div>
@@ -669,6 +689,8 @@
             </div>
             <button id="btn-apply-mortgage" class="w-full py-2 rounded-xl btn-primary font-semibold text-xs">套用房貸專戶</button>
           </div>
+
+          <div id="custom-fund-list" class="space-y-2"></div>
         </div>
       </section>
 
@@ -1005,7 +1027,7 @@
 
   <!-- 編輯薪資彈窗 -->
   <div id="salary-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="modal-sheet w-full max-w-md p-5 space-y-3">
+    <div class="modal-sheet w-full max-w-md p-5 space-y-3 max-h-[90vh] overflow-y-auto">
       <div class="flex justify-between items-center border-b pb-2.5">
         <h3 class="text-base font-bold" id="salary-modal-title">編輯薪資分配</h3>
         <button aria-label="關閉視窗" onclick="document.getElementById('salary-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
@@ -1015,6 +1037,10 @@
         <div><span class="text-slate-400">固定扣除</span><input type="number" inputmode="decimal" id="in-pension" class="w-full p-2 mt-1"></div>
         <div><span class="text-slate-400">加班 / 補發</span><input type="number" inputmode="decimal" id="in-overtime" class="w-full p-2 mt-1"></div>
         <div><span class="text-slate-400">每月日常花費</span><input type="number" inputmode="decimal" id="in-daily" class="w-full p-2 mt-1"></div>
+        <div><span class="text-slate-400">訂閱費用</span><input type="number" inputmode="decimal" id="in-sal-sub" class="w-full p-2 mt-1"></div>
+        <div><span class="text-slate-400">房貸／房租扣款</span><input type="number" inputmode="decimal" id="in-sal-mort" class="w-full p-2 mt-1"></div>
+        <div><span class="text-slate-400">投資扣款</span><input type="number" inputmode="decimal" id="in-sal-inv" class="w-full p-2 mt-1"></div>
+        <div><span class="text-slate-400">專用基金提撥</span><input type="number" inputmode="decimal" id="in-sal-luna" class="w-full p-2 mt-1"></div>
       </div>
       <button id="btn-apply-salary" class="w-full py-3 btn-primary font-bold rounded-2xl">套用薪資</button>
     </div>
@@ -1042,7 +1068,7 @@
       <div><span class="text-slate-400">帳戶分組</span>
         <select id="new-acc-cat" class="w-full p-2 mt-1">
           <option value="現金">現金</option><option value="銀行">銀行</option><option value="信用卡">信用卡</option>
-          <option value="電子票證">電子票證</option><option value="證券">證券</option><option value="電子支付">電子支付</option>
+          <option value="電子票證">電子票證</option><option value="證券">證券</option><option value="電子支付">電子支付</option><option value="專戶">專戶（不計入淨資產）</option>
         </select>
       </div>
       <div><span class="text-slate-400">帳戶名稱</span><input type="text" id="new-acc-name" class="w-full p-2 mt-1" placeholder="例如：薪轉銀行、常用信用卡"></div>
@@ -1154,6 +1180,7 @@
     function syncGasVisibilityUI() {
       const hasGas = !!(userProfile.gasUrl && userProfile.gasUrl.startsWith("https://script.google.com"));
       document.getElementById("btn-sync-sheet")?.classList.toggle("hidden", !hasGas);
+      document.getElementById("sheet-sync-row")?.classList.toggle("hidden", !hasGas);
     }
 
     function updateStarterBanner() {
@@ -1925,10 +1952,63 @@
       await setDoc(doc(db, "users", currentUser.uid, "settings", "preferences"), payload, { merge: true });
     }
 
+    let sheetPushTimer = null, suppressSheetPush = false;
+    function hasGasUrl() { return !!(userProfile.gasUrl && userProfile.gasUrl.startsWith("https://script.google.com")); }
+
     async function saveOverviewCloud() {
       if (!currentUser || !globalData) return;
       await setDoc(doc(db, "users", currentUser.uid, "overview", "latest"), globalData, { merge: true });
+      if (!suppressSheetPush && hasGasUrl()) {
+        clearTimeout(sheetPushTimer);
+        sheetPushTimer = setTimeout(() => { pushOverviewToSheet(false); }, 2500);
+      }
     }
+
+    function overviewPayload() {
+      return { assets: globalData?.assets || { months: [], accounts: [] }, salary: globalData?.salary || {}, portfolio: portfolioByMonth || {}, hiddenAccounts: hiddenAccounts || [] };
+    }
+    async function callGas(body) {
+      const idTok = await currentUser.getIdToken();
+      const res = await fetch(userProfile.gasUrl, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ ...body, idToken: idTok })
+      });
+      return await res.json();
+    }
+    async function pushOverviewToSheet(manual) {
+      if (!hasGasUrl() || !currentUser) { if (manual) window.showToast("尚未設定個人 GAS 網址", true); return false; }
+      if (!navigator.onLine) { if (manual) window.showToast("目前離線，無法同步到 Google Sheet", true); return false; }
+      try {
+        if (manual) window.showToast("正在推送到 Google Sheet...");
+        const json = await callGas({ action: "syncOverview", ...overviewPayload() });
+        if (json.status === "success") { if (manual) window.showToast("已同步到 Google Sheet"); return true; }
+        if (manual) window.showToast("Sheet 同步失敗：" + (json.message || "未知錯誤"), true);
+      } catch (e) {
+        if (manual) window.showToast("Sheet 同步連線失敗", true);
+      }
+      return false;
+    }
+    async function pullOverviewFromSheet() {
+      if (!hasGasUrl() || !currentUser) return window.showToast("尚未設定個人 GAS 網址", true);
+      if (!confirm("從 Google Sheet 載入「帳戶與薪資分配」資料？\n會以 Sheet 內容覆蓋目前 App 內的帳戶與薪資數字。")) return;
+      try {
+        window.showToast("正在從 Google Sheet 載入...");
+        const json = await callGas({ action: "readOverview" });
+        if (json.status !== "success" || !json.assets || !Array.isArray(json.assets.accounts)) {
+          return window.showToast("載入失敗：" + (json.message || "Sheet 尚無資料，請先按「推送到 Sheet」"), true);
+        }
+        globalData.assets = { ...(globalData.assets || {}), months: json.assets.months || globalData.assets?.months || [], accounts: json.assets.accounts };
+        if (json.salary && typeof json.salary === "object") globalData.salary = { ...(globalData.salary || {}), ...json.salary };
+        suppressSheetPush = true;
+        try { await saveOverviewCloud(); } finally { suppressSheetPush = false; }
+        populateMonthsDropdown();
+        renderAll();
+        window.showToast("已從 Google Sheet 載入");
+      } catch (e) { window.showToast("Sheet 載入連線失敗", true); }
+    }
+    document.getElementById("btn-sheet-push")?.addEventListener("click", () => pushOverviewToSheet(true));
+    document.getElementById("btn-sheet-pull")?.addEventListener("click", pullOverviewFromSheet);
 
     function populateMonthsDropdown() {
       const months = globalData?.assets?.months || [getCurrentRocMonthLabel()];
@@ -2150,6 +2230,7 @@
       document.getElementById("in-pet-balance").value = Math.round(Number(petAcc?.values?.[mIdx] || 0));
       document.getElementById("in-mortgage-payment").value = s.mortgage?.[mIdx] ?? 0;
       document.getElementById("in-mortgage-balance").value = Math.round(Number(mortAcc?.values?.[mIdx] || 0));
+      renderCustomFunds();
 
       if (window.lucide) lucide.createIcons();
       notifyRender();
@@ -2266,7 +2347,10 @@
 
       const invSel = document.getElementById("invite-book-select");
       invSel.innerHTML = sharedBooks.map(b => `<option value="${window.esc(b.id)}">${window.esc(b.title)}</option>`).join("");
-      document.getElementById("my-shared-books-list").innerHTML = sharedBooks.map(b => `<div>• <b>${window.esc(b.title)}</b>（受邀信箱：${window.esc((b.invitedEmails || []).join(", ") || "無")}）</div>`).join("") || `<div>尚未建立共同帳本</div>`;
+      document.getElementById("my-shared-books-list").innerHTML = sharedBooks.map(b => {
+        const mine = !!currentUser && b.ownerUid === currentUser.uid;
+        return `<div class="flex items-center justify-between gap-2 py-0.5"><div class="min-w-0 truncate">• <b>${window.esc(b.title)}</b>（受邀信箱：${window.esc((b.invitedEmails || []).join(", ") || "無")}）</div><button type="button" data-bid="${window.esc(b.id)}" class="del-shared-book shrink-0 text-rose-400 font-bold px-2 py-1">${mine ? "刪除" : "退出"}</button></div>`;
+      }).join("") || `<div>尚未建立共同帳本</div>`;
 
       document.getElementById("cfg-gas-url").value = userProfile.gasUrl || "";
       document.getElementById("cfg-shortcut-token").value = userProfile.shortcutToken || "";
@@ -2326,6 +2410,45 @@
       document.getElementById("new-book-title").value = "";
       populateBookDropdown(); renderManageModal(); window.showToast("已建立共同帳本");
     });
+    document.getElementById("my-shared-books-list").addEventListener("click", async (e) => {
+      const btn = e.target.closest(".del-shared-book"); if (!btn || !currentUser) return;
+      const id = btn.dataset.bid;
+      const b = sharedBooks.find(x => x.id === id); if (!b) return;
+      const isOwner = b.ownerUid === currentUser.uid;
+      const msg = isOwner
+        ? `確定刪除共同帳本「${b.title}」？\n帳本內所有記帳紀錄會一併刪除，所有成員都無法再看到，且無法復原。`
+        : `確定退出共同帳本「${b.title}」？\n退出後你將看不到此帳本；帳本與其他成員的資料不受影響。`;
+      if (!confirm(msg)) return;
+      btn.disabled = true;
+      try {
+        if (isOwner) {
+          const snap = await getDocs(collection(db, "sharedBooks", id, "transactions"));
+          let batch = writeBatch(db), n = 0;
+          for (const d of snap.docs) {
+            batch.delete(d.ref); n++;
+            if (n % 400 === 0) { await batch.commit(); batch = writeBatch(db); }
+          }
+          if (n % 400 !== 0) await batch.commit();
+          await deleteDoc(doc(db, "sharedBooks", id));
+        } else {
+          const members = (b.members || []).filter(u => u !== currentUser.uid);
+          const myMail = (currentUser.email || "").toLowerCase();
+          const invited = (b.invitedEmails || []).filter(m => String(m).toLowerCase() !== myMail);
+          await setDoc(doc(db, "sharedBooks", id), { members, invitedEmails: invited }, { merge: true });
+        }
+        sharedBooks = sharedBooks.filter(x => x.id !== id);
+        if (activeBookId === id) { activeBookId = "personal"; sharedTx = []; }
+        populateBookDropdown();
+        renderManageModal();
+        await ensureCurrentSelectedMonthLoaded(false);
+        renderAll();
+        window.showToast(isOwner ? "已刪除共同帳本" : "已退出共同帳本");
+      } catch (err) {
+        btn.disabled = false;
+        window.showToast((isOwner ? "刪除" : "退出") + "失敗：" + (err && err.message ? err.message : "沒有權限"), true);
+      }
+    });
+
     document.getElementById("btn-invite-member").addEventListener("click", async () => {
       const bookId = document.getElementById("invite-book-select").value;
       const email = document.getElementById("invite-member-email").value.trim().toLowerCase();
@@ -2377,7 +2500,8 @@
       const cat = document.getElementById("new-acc-cat").value;
       const name = document.getElementById("new-acc-name").value.trim();
       const val = parseFloat(document.getElementById("new-acc-val").value) || 0;
-      if (!name) return;
+      if (!name) return window.showToast("請輸入帳戶名稱", true);
+      if ((globalData.assets.accounts || []).some(a => a.name === name)) return window.showToast("已有同名帳戶，請換一個名稱", true);
       const len = (globalData.assets.months || []).length || 1;
       const vals = Array(len).fill(0); vals[len - 1] = val;
       globalData.assets.accounts.push({ category: cat, name, values: vals });
@@ -2385,13 +2509,85 @@
       document.getElementById("new-acc-name").value = ""; renderAll(); window.showToast("已新增帳戶");
     });
 
-    document.getElementById("btn-edit-accounts").addEventListener("click", () => {
+    function openAddAccount(cat) {
+      const sel = document.getElementById("new-acc-cat");
+      if (sel && cat) sel.value = cat;
+      document.getElementById("add-account-modal").classList.remove("hidden");
+    }
+    document.getElementById("btn-add-card-account")?.addEventListener("click", () => openAddAccount("信用卡"));
+    document.getElementById("btn-add-fund-account")?.addEventListener("click", () => openAddAccount("專戶"));
+
+    async function deleteAccountByName(name) {
+      const accs = globalData?.assets?.accounts || [];
+      const idx = accs.findIndex(a => a.name === name);
+      if (idx < 0) return false;
+      const used = [...(personalTx || []), ...(sharedTx || [])].filter(t => t.account === name || t.toAccount === name).length;
+      const msg = `確定刪除帳戶「${name}」？` + (used ? `\n已有 ${used} 筆記帳使用此帳戶，記帳紀錄會保留，但餘額不再計入此帳戶。` : "");
+      if (!confirm(msg)) return false;
+      const removed = accs.splice(idx, 1)[0];
+      await saveOverviewCloud();
+      renderAll();
+      window.showToast(`已刪除帳戶「${name}」`, false, async () => {
+        accs.splice(Math.min(idx, accs.length), 0, removed);
+        await saveOverviewCloud();
+        renderAll();
+        window.showToast("已復原帳戶");
+      });
+      return true;
+    }
+
+    function buildAccountsEditor() {
       const mIdx = parseInt(selectMonth.value || "0", 10);
       const box = document.getElementById("modal-accounts-inputs"); box.innerHTML = "";
       (globalData?.assets?.accounts || []).forEach(acc => {
         if (hiddenAccounts.includes(acc.name) || ["股票代號", "股票名", "現值"].includes(acc.name) || acc.name.includes(".TW")) return;
-        box.innerHTML += `<div class="flex justify-between items-center gap-2"><label class="truncate flex-1">${window.esc(acc.name)}</label><input type="number" inputmode="decimal" step="any" data-acc="${window.esc(acc.name)}" value="${acc.values?.[mIdx] ?? 0}" class="acc-edit-inp w-32 p-1.5 text-right"></div>`;
+        box.innerHTML += `<div class="flex justify-between items-center gap-2"><label class="truncate flex-1">${window.esc(acc.name)}</label><input type="number" inputmode="decimal" step="any" data-acc="${window.esc(acc.name)}" value="${acc.values?.[mIdx] ?? 0}" class="acc-edit-inp w-28 p-1.5 text-right"><button type="button" data-delacc="${window.esc(acc.name)}" class="del-acc shrink-0 text-rose-400 font-bold px-1.5 py-1">刪除</button></div>`;
       });
+      if (!box.innerHTML) box.innerHTML = `<div class="text-slate-400 text-center py-3">尚未建立任何帳戶</div>`;
+    }
+    document.getElementById("modal-accounts-inputs").addEventListener("click", async (e) => {
+      const btn = e.target.closest(".del-acc"); if (!btn) return;
+      // 先保留已輸入但尚未套用的金額
+      const mIdx = parseInt(selectMonth.value || "0", 10);
+      document.querySelectorAll(".acc-edit-inp").forEach(inp => {
+        const acc = (globalData.assets.accounts || []).find(a => a.name === inp.dataset.acc);
+        if (acc && inp.value !== "") acc.values[mIdx] = parseFloat(inp.value) || 0;
+      });
+      if (await deleteAccountByName(btn.dataset.delacc)) buildAccountsEditor();
+    });
+
+    function renderCustomFunds() {
+      const box = document.getElementById("custom-fund-list"); if (!box) return;
+      const mIdx = parseInt(selectMonth.value || "0", 10);
+      const funds = (globalData?.assets?.accounts || []).filter(a => a.category === "專戶" && !hiddenAccounts.includes(a.name));
+      box.innerHTML = funds.map(a => `
+        <div class="glass-card p-3 space-y-2">
+          <div class="flex justify-between items-center">
+            <div class="text-base font-bold">${window.esc(a.name)}</div>
+            <div class="text-xl font-bold text-teal-400">NT$ ${Math.round(Number(a.values?.[mIdx] || 0)).toLocaleString()}</div>
+          </div>
+          <div class="flex items-end gap-2 text-xs pt-2 border-t">
+            <div class="flex-1 min-w-0"><span class="text-slate-400">本月結餘</span><input type="number" inputmode="decimal" step="any" data-fund="${window.esc(a.name)}" value="${Math.round(Number(a.values?.[mIdx] || 0))}" class="fund-inp w-full p-2 mt-1"></div>
+            <button type="button" data-fund-save="${window.esc(a.name)}" class="fund-save px-3 py-2 rounded-xl btn-primary font-semibold shrink-0">套用</button>
+            <button type="button" data-fund-del="${window.esc(a.name)}" class="fund-del px-2 py-2 text-rose-400 font-bold shrink-0">刪除</button>
+          </div>
+        </div>`).join("");
+    }
+    document.getElementById("custom-fund-list")?.addEventListener("click", async (e) => {
+      const sv = e.target.closest(".fund-save"), dl = e.target.closest(".fund-del");
+      const mIdx = parseInt(selectMonth.value || "0", 10);
+      if (sv) {
+        const name = sv.dataset.fundSave;
+        const acc = (globalData.assets.accounts || []).find(a => a.name === name);
+        const inp = Array.from(document.querySelectorAll(".fund-inp")).find(i => i.dataset.fund === name);
+        if (acc && inp) { acc.values[mIdx] = parseFloat(inp.value) || 0; await saveOverviewCloud(); renderAll(); window.showToast("已更新專戶結餘"); }
+      } else if (dl) {
+        await deleteAccountByName(dl.dataset.fundDel);
+      }
+    });
+
+    document.getElementById("btn-edit-accounts").addEventListener("click", () => {
+      buildAccountsEditor();
       document.getElementById("accounts-modal").classList.remove("hidden");
     });
     document.getElementById("btn-apply-accounts").addEventListener("click", async () => {
@@ -2411,6 +2607,10 @@
       document.getElementById("in-pension").value = s.pension?.[mIdx] ?? 0;
       document.getElementById("in-overtime").value = s.overtime?.[mIdx] ?? 0;
       document.getElementById("in-daily").value = s.dailyExpense?.[mIdx] ?? 0;
+      document.getElementById("in-sal-sub").value = s.subscription?.[mIdx] ?? 0;
+      document.getElementById("in-sal-mort").value = s.mortgage?.[mIdx] ?? 0;
+      document.getElementById("in-sal-inv").value = s.investment?.[mIdx] ?? 0;
+      document.getElementById("in-sal-luna").value = s.luna?.[mIdx] ?? 0;
       document.getElementById("salary-modal").classList.remove("hidden");
     });
     document.getElementById("btn-apply-salary").addEventListener("click", async () => {
@@ -2422,6 +2622,10 @@
       s.pension[mIdx] = parseFloat(document.getElementById("in-pension").value) || 0;
       s.overtime[mIdx] = parseFloat(document.getElementById("in-overtime").value) || 0;
       s.dailyExpense[mIdx] = parseFloat(document.getElementById("in-daily").value) || 0;
+      s.subscription[mIdx] = parseFloat(document.getElementById("in-sal-sub").value) || 0;
+      s.mortgage[mIdx] = parseFloat(document.getElementById("in-sal-mort").value) || 0;
+      s.investment[mIdx] = parseFloat(document.getElementById("in-sal-inv").value) || 0;
+      s.luna[mIdx] = parseFloat(document.getElementById("in-sal-luna").value) || 0;
       s.totalSalary[mIdx] = s.baseSalary[mIdx] + s.overtime[mIdx] - s.pension[mIdx];
       s.savings[mIdx] = s.totalSalary[mIdx] - ((s.dailyExpense[mIdx] || 0) + (s.subscription[mIdx] || 0) + (s.mortgage[mIdx] || 0) + (s.investment[mIdx] || 0) + (s.luna[mIdx] || 0));
       await saveOverviewCloud(); document.getElementById("salary-modal").classList.add("hidden");
@@ -2522,9 +2726,9 @@
 
     (function () {
       var btn = document.getElementById("btn-theme"); if (!btn) return;
-      var KEY = "themeMode", order = ["auto", "light", "dark"],
-          labels = { auto: "外觀：跟隨系統", light: "外觀：日間模式", dark: "外觀：夜間模式" };
-      function mode() { try { return localStorage.getItem(KEY) || "auto"; } catch (e) { return "auto"; } }
+      var KEY = "themeMode", order = ["auto", "light", "dark", "time"],
+          labels = { auto: "外觀：跟隨系統", light: "外觀：日間模式", dark: "外觀：夜間模式", time: "外觀：依時間（06–18 日間）" };
+      function mode() { try { var v = localStorage.getItem(KEY) || "auto"; return labels[v] ? v : "auto"; } catch (e) { return "auto"; } }
       function render() {
         var spans = btn.querySelectorAll("span");
         var targetSpan = spans[spans.length - 1];
@@ -2532,7 +2736,7 @@
         if (window.lucide) lucide.createIcons();
       }
       btn.addEventListener("click", function () {
-        var m = order[(order.indexOf(mode()) + 1) % 3];
+        var m = order[(order.indexOf(mode()) + 1) % order.length];
         try { localStorage.setItem(KEY, m); } catch (e) {}
         window.__applyTheme(); render(); window.showToast(labels[m]);
       });
@@ -2619,6 +2823,6 @@
   </script>
 
   <script type="module" src="./stage3-addons.js?v=14"></script>
-  <script type="module" src="./quick-entry.js?v=13"></script>
+  <script type="module" src="./quick-entry.js?v=14"></script>
 </body>
 </html>

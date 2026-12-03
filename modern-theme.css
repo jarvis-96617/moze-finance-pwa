@@ -294,6 +294,23 @@ html body #qe-fan-hint {
   opacity:0; transition:opacity .15s ease;
 }
 html body #qe-fan-hint.show { opacity:1; }
+/* ---- 扇形記帳：分層細線 / 子類別外觀 / 主類別避免疊圖 ---- */
+html body #qe-fan-svg path.qe-ring {
+  fill:none; stroke:var(--ink-3); stroke-width:1; stroke-dasharray:2 6; stroke-linecap:round;
+  stroke-dashoffset:0; opacity:.38; transition:none;
+}
+html body #qe-fan-svg path.qe-ring.sep {
+  stroke:var(--ink-2); stroke-width:1.2; stroke-dasharray:none; opacity:.5;
+}
+html body #qe-fan-layer.open.has-sub .qe-fan-node.qe-main:not(.is-parent):not(.is-hot) { opacity:.42; }
+html body .qe-fan-node.qe-sub:not(.is-hot) {
+  font-size:12px; font-weight:700; padding:6px 11px;
+  color:color-mix(in srgb, var(--cc) 72%, var(--ink));
+  background:color-mix(in srgb, var(--cc) 13%, var(--glass-strong));
+  border-color:color-mix(in srgb, var(--cc) 40%, transparent);
+}
+html body #qe-fan-hint { bottom:auto; top:calc(env(safe-area-inset-top,0px) + 72px); }
+
 
 /* ---------- 5. 底部彈窗（Sheet）+ 抓取條 + 數字鍵盤 ---------- */
 html body .modal-sheet, html body .qe-sheet {
@@ -506,22 +523,113 @@ html body .avatar-btn img, html body .avatar-big img { width:100%; height:100%; 
 html body .avatar-big { width:88px; height:88px; border-radius:50%; overflow:hidden; border:2px solid var(--card-border); }
 html body .avatar-big svg { display:block; }
 
-/* 記帳頁：全螢幕，空間更寬鬆 */
+/* 記帳頁：全螢幕 · 固定頂部與鍵盤，中間欄位可捲動（避免按鍵被擠壓跑掉） */
 html body .qe-sheet {
-  display:flex; flex-direction:column; gap:12px;
+  display:flex; flex-direction:column; gap:0;
   height:calc(100dvh - env(safe-area-inset-top,0px) - 6px); max-height:none;
-  padding:14px 16px calc(env(safe-area-inset-bottom,0px) + 12px);
+  padding:0; overflow:hidden;
 }
-html body .qe-sheet > * { margin-top:0 !important; }
-html body .qe-sheet #qe-keypad-wrap { margin-top:auto !important; display:flex; flex-direction:column; gap:8px; }
-html body .qe-sheet #qe-keypad-wrap > * { margin-top:0 !important; gap:8px; }
-html body .qe-sheet .qe-key-btn { min-height:clamp(52px, 8.2dvh, 70px); font-size:22px; border-radius:18px; }
-html body .qe-sheet #qe-amount-display { font-size:2.4rem; line-height:1.1; }
-html body .qe-sheet #qe-main-chips button, html body .qe-sheet #qe-sub-chips button { padding-top:9px; padding-bottom:9px; font-size:13px; }
-html body .qe-sheet #qe-save-btn, html body .qe-sheet #qe-save-again-btn { min-height:clamp(52px, 8.2dvh, 70px); font-size:16px; }
+html body .qe-sheet > * { margin-top:0 !important; flex-shrink:0; }
+html body .qe-sheet #qe-body {
+  flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden;
+  -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+  padding:12px 14px 14px; display:flex; flex-direction:column; gap:14px;
+}
+html body .qe-sheet #qe-body > * { flex-shrink:0; }
+html body .qe-sheet #qe-presets-bar:empty { display:none; }
+
+html body .qe-head { display:grid; grid-template-columns:44px 1fr 44px; align-items:center; padding:4px 14px 2px; }
+html body .qe-title { text-align:center; font-weight:800; font-size:16px; color:var(--ink); }
+html body .qe-round-btn {
+  width:40px; height:40px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center;
+  background:var(--btn-sec-bg); border:1px solid var(--btn-sec-border); color:var(--ink); padding:0;
+}
+html body .qe-tabs { display:flex; gap:2px; padding:2px 14px 0; border-bottom:1px solid var(--line); overflow-x:auto; }
+html body .qe-type-btn {
+  position:relative; padding:9px 16px 10px; font-size:14px; font-weight:800; color:var(--ink-3);
+  background:transparent !important; border:0; border-radius:0;
+}
+html body .qe-type-btn.is-on { color:var(--accent) !important; }
+html body .qe-type-btn.is-on::after {
+  content:""; position:absolute; left:10px; right:10px; bottom:-1px; height:3px; border-radius:3px; background:var(--accent);
+}
+
+/* 主類別：圓形圖示格 */
+html body .qe-cat-grid { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:12px 4px; }
+html body .qe-cat-tile {
+  display:flex; flex-direction:column; align-items:center; gap:5px; min-width:0;
+  padding:2px 0; background:transparent; border:0; color:var(--ink-3); font-size:11.5px; font-weight:700;
+}
+html body .qe-cat-ico {
+  width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+  font-size:19px; font-weight:800; color:#fff; background:var(--cc, var(--accent));
+  transition:box-shadow .15s, transform .15s;
+}
+html body .qe-cat-tile.is-on { color:var(--ink); }
+html body .qe-cat-tile.is-on .qe-cat-ico { box-shadow:0 0 0 3px var(--bg), 0 0 0 5px var(--cc); transform:scale(1.04); }
+html body .qe-cat-tile.more .qe-cat-ico { background:var(--btn-sec-bg); color:var(--ink-3); border:1px solid var(--btn-sec-border); font-size:15px; }
+html body .qe-cat-name { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+html body .qe-sheet .qe-sub-row { padding:8px 10px; }
+
+/* 金額列 */
+html body .qe-amt-row { display:grid; grid-template-columns:84px minmax(0,1fr); gap:10px; }
+html body .qe-photo-wrap { position:relative; }
+html body .qe-photo-tile {
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; height:100%; min-height:92px;
+  border:1.5px dashed var(--input-border); border-radius:18px; color:var(--ink-4); font-size:11px; font-weight:700; cursor:pointer;
+}
+html body .qe-photo-prev { position:absolute; inset:0; border-radius:18px; overflow:hidden; }
+html body .qe-photo-prev img { width:100%; height:100%; object-fit:cover; display:block; }
+html body .qe-photo-prev button {
+  position:absolute; top:3px; right:3px; width:22px; height:22px; border-radius:50%;
+  background:rgba(0,0,0,.55); color:#fff; font-weight:800; line-height:1; padding:0;
+}
+html body .qe-amt-col { display:flex; flex-direction:column; gap:8px; min-width:0; }
+html body .qe-amt-box, html body .qe-name-box {
+  display:flex; align-items:center; gap:8px; min-width:0;
+  border:1px solid var(--input-border); border-radius:16px; background:var(--input-bg); padding:7px 10px;
+}
+html body .qe-amt-box { justify-content:space-between; }
+html body .qe-cur-pill { padding:5px 10px; border-radius:10px; font-size:13px; font-weight:800; background:var(--btn-sec-bg); color:var(--ink); }
+html body .qe-sheet .qe-amount {
+  font-size:2rem; line-height:1.1; font-weight:800; letter-spacing:-.01em; color:var(--accent);
+  min-width:0; overflow-x:auto; white-space:nowrap; text-align:right; scrollbar-width:none;
+}
+html body .qe-name-box input { flex:1; min-width:0; border:0 !important; background:transparent !important; box-shadow:none !important; padding:4px 2px; font-size:15px; text-align:left; }
+html body .qe-star {
+  width:32px; height:32px; border-radius:50%; flex:none; display:inline-flex; align-items:center; justify-content:center;
+  background:var(--btn-sec-bg); color:var(--ink-3); padding:0;
+}
+html body .qe-summary { font-size:12px; font-weight:700; color:var(--accent); }
+
+/* 欄位格 */
+html body .qe-field-grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
+html body .qe-field {
+  display:flex; flex-direction:column; gap:1px; min-width:0;
+  border:1px solid var(--input-border); border-radius:14px; background:var(--input-bg); padding:7px 11px;
+}
+html body .qe-field.full { grid-column:1 / -1; }
+html body .qe-field > span { font-size:10.5px; font-weight:700; color:var(--ink-4); }
+html body .qe-field select, html body .qe-field input {
+  width:100%; min-width:0; border:0 !important; background:transparent !important; box-shadow:none !important;
+  padding:3px 0 !important; font-size:15px !important; font-weight:700; border-radius:0 !important;
+}
+html body .qe-field .qe-date-input { flex:1 1 0; font-size:14px !important; }
+
+/* 鍵盤：固定在底部，永遠完整顯示 */
+html body .qe-sheet #qe-keypad-wrap {
+  display:flex; flex-direction:column; gap:6px;
+  padding:8px 14px calc(env(safe-area-inset-bottom,0px) + 10px);
+  border-top:1px solid var(--line); background:var(--glass-strong);
+}
+html body .qe-pad { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:6px; }
+html body .qe-sheet .qe-key-btn { min-height:clamp(42px, 6.2dvh, 54px); font-size:20px; border-radius:14px; }
+html body .qe-sheet #qe-save-btn, html body .qe-sheet #qe-save-again-btn {
+  min-height:clamp(42px, 6.2dvh, 54px); font-size:14px; font-weight:800; border-radius:14px; padding:0 4px;
+}
 @media (max-height:700px) {
-  html body .qe-sheet { gap:8px; }
-  html body .qe-sheet .qe-key-btn, html body .qe-sheet #qe-save-btn, html body .qe-sheet #qe-save-again-btn { min-height:42px; font-size:18px; }
-  html body .qe-sheet #qe-amount-display { font-size:1.8rem; }
+  html body .qe-sheet .qe-key-btn, html body .qe-sheet #qe-save-btn, html body .qe-sheet #qe-save-again-btn { min-height:38px; }
+  html body .qe-sheet .qe-amount { font-size:1.6rem; }
+  html body .qe-cat-ico { width:42px; height:42px; }
 }
 html body .modal-sheet, html body .qe-sheet { overscroll-behavior:contain; }
