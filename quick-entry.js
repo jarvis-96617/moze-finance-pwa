@@ -466,6 +466,10 @@ function renderMozeCalendar(ymObj, monthAll) {
     }
   }
 
+  if (renderMozeCalendar._last !== calendarExpanded) {
+    renderMozeCalendar._last = calendarExpanded;
+    gridEl.classList.remove("cal-anim"); void gridEl.offsetWidth; gridEl.classList.add("cal-anim");
+  }
   gridEl.innerHTML = dayCells.map(cell => {
     const isSel = ledgerViewMode === "day" && cell.iso === selectedIsoDay;
     const hasTx = txDaySet.has(cell.iso);
@@ -1006,7 +1010,7 @@ function fanSubLayout(count, parentDeg, vw, originX) {
 }
 
 function fanTick() {
-  try { if (navigator.vibrate) navigator.vibrate(6); } catch (e) {}
+  try { window.haptic ? window.haptic(6) : (navigator.vibrate && navigator.vibrate(6)); } catch (e) {}
 }
 
 function fanNodePt(n) {
@@ -1226,6 +1230,27 @@ function closeFanMenu() {
 function buildQuickEntryUI() {
   if (document.getElementById("qe-modal")) return;
 
+  const setCalExpanded = (v) => {
+    if (calendarExpanded === v) return;
+    calendarExpanded = v;
+    patchLedgerAndBalances();
+    if (window.lucide) window.lucide.createIcons();
+  };
+  document.getElementById("cal-drag-handle")?.addEventListener("click", () => setCalExpanded(!calendarExpanded));
+  (() => {
+    const card = document.getElementById("moze-calendar-card");
+    if (!card) return;
+    let sx = 0, sy = 0, on = false;
+    card.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1) { on = false; return; }
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY; on = true;
+    }, { passive: true });
+    card.addEventListener("touchend", (e) => {
+      if (!on) return; on = false;
+      const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+      if (Math.abs(dy) > 26 && Math.abs(dy) > Math.abs(dx) * 1.3) setCalExpanded(dy > 0);
+    }, { passive: true });
+  })();
   document.getElementById("btn-toggle-calendar")?.addEventListener("click", () => {
     calendarExpanded = !calendarExpanded;
     patchLedgerAndBalances();
@@ -1374,6 +1399,7 @@ function buildQuickEntryUI() {
         <button id="qe-save-combo-btn" class="w-full py-1.5 rounded-xl btn-secondary font-semibold">存為雲端常用組合</button>
       </div>
 
+      <div id="qe-keypad-wrap" class="space-y-1.5">
       <div class="grid grid-cols-4 gap-1.5">
         ${["7","8","9","⌫","4","5","6","×","1","2","3","÷","C","0","+","-"].map(k => `
           <button type="button" data-key="${k}" class="qe-key-btn rounded-2xl">${esc(k)}</button>
@@ -1385,6 +1411,7 @@ function buildQuickEntryUI() {
         <button id="qe-save-again-btn" class="py-2.5 rounded-2xl btn-secondary text-sm font-bold">再記一筆</button>
         <button id="qe-save-btn" class="py-2.5 rounded-2xl btn-primary text-sm font-bold">完成儲存</button>
       </div>
+      </div>
     </div>
   `;
   document.body.appendChild(sheet);
@@ -1395,12 +1422,7 @@ function buildQuickEntryUI() {
   });
   document.getElementById("qe-close-btn").addEventListener("click", () => sheet.classList.add("hidden"));
 
-  let grabStartY = 0;
-  const grabZone = document.getElementById("qe-grabber-zone");
-  grabZone.addEventListener("touchstart", (e) => { grabStartY = e.touches[0].clientY; }, { passive: true });
-  grabZone.addEventListener("touchend", (e) => {
-    if (e.changedTouches[0].clientY - grabStartY > 55) sheet.classList.add("hidden");
-  });
+  // 下拉關閉改由 index.html 的通用 sheet 手勢處理（可跟手拖曳）
 
   document.getElementById("qe-photo-inp").addEventListener("change", async (e) => {
     const f = e.target.files && e.target.files[0];

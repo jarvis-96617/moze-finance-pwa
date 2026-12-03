@@ -485,3 +485,43 @@ html body .qe-sub-chip.is-on {
 
 /* 明細列照片標記 */
 html body .qe-photo-badge { display:inline-block; vertical-align:middle; font-size:12px; cursor:pointer; }
+
+/* ---------- 6. 月曆下拉把手 / 頭像 / 全螢幕記帳 ---------- */
+html body .cal-handle {
+  display:flex; align-items:center; justify-content:center; width:100%;
+  padding:6px 0 2px; margin-top:2px; background:transparent; border:0; cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+}
+html body .cal-handle span { display:block; width:44px; height:5px; border-radius:99px; background:var(--ink-4); opacity:.45; }
+html body #moze-calendar-grid.cal-anim { animation:calIn .22s cubic-bezier(.2,.9,.25,1); }
+@keyframes calIn { from { opacity:.35; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+
+html body .avatar-btn {
+  width:32px; height:32px; border-radius:50%; overflow:hidden; padding:0;
+  border:1.5px solid var(--card-border); background:var(--btn-sec-bg);
+  display:inline-flex; align-items:center; justify-content:center;
+}
+html body .avatar-btn > span, html body .avatar-big > span.avatar-fallback { display:block; width:100%; height:100%; }
+html body .avatar-btn img, html body .avatar-big img { width:100%; height:100%; object-fit:cover; display:block; }
+html body .avatar-big { width:88px; height:88px; border-radius:50%; overflow:hidden; border:2px solid var(--card-border); }
+html body .avatar-big svg { display:block; }
+
+/* 記帳頁：全螢幕，空間更寬鬆 */
+html body .qe-sheet {
+  display:flex; flex-direction:column; gap:12px;
+  height:calc(100dvh - env(safe-area-inset-top,0px) - 6px); max-height:none;
+  padding:14px 16px calc(env(safe-area-inset-bottom,0px) + 12px);
+}
+html body .qe-sheet > * { margin-top:0 !important; }
+html body .qe-sheet #qe-keypad-wrap { margin-top:auto !important; display:flex; flex-direction:column; gap:8px; }
+html body .qe-sheet #qe-keypad-wrap > * { margin-top:0 !important; gap:8px; }
+html body .qe-sheet .qe-key-btn { min-height:clamp(52px, 8.2dvh, 70px); font-size:22px; border-radius:18px; }
+html body .qe-sheet #qe-amount-display { font-size:2.4rem; line-height:1.1; }
+html body .qe-sheet #qe-main-chips button, html body .qe-sheet #qe-sub-chips button { padding-top:9px; padding-bottom:9px; font-size:13px; }
+html body .qe-sheet #qe-save-btn, html body .qe-sheet #qe-save-again-btn { min-height:clamp(52px, 8.2dvh, 70px); font-size:16px; }
+@media (max-height:700px) {
+  html body .qe-sheet { gap:8px; }
+  html body .qe-sheet .qe-key-btn, html body .qe-sheet #qe-save-btn, html body .qe-sheet #qe-save-again-btn { min-height:42px; font-size:18px; }
+  html body .qe-sheet #qe-amount-display { font-size:1.8rem; }
+}
+html body .modal-sheet, html body .qe-sheet { overscroll-behavior:contain; }

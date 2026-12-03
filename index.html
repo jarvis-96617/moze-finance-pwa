@@ -65,6 +65,49 @@
       };
     })();
   </script>
+  <script>
+    /* ---- 觸覺回饋：Android 用 vibrate；iOS 17.4+ 用 switch 開關的系統觸感 ---- */
+    (function () {
+      var lbl = null;
+      function ensure() {
+        if (lbl && lbl.isConnected) return;
+        lbl = document.createElement('label');
+        lbl.setAttribute('aria-hidden', 'true');
+        lbl.style.cssText = 'position:fixed;left:-200px;top:-200px;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden';
+        var inp = document.createElement('input');
+        inp.type = 'checkbox'; inp.setAttribute('switch', ''); inp.tabIndex = -1;
+        lbl.appendChild(inp); document.body.appendChild(lbl);
+      }
+      window.hapticEnabled = function () { try { return localStorage.getItem('hapticOff') !== '1'; } catch (e) { return true; } };
+      window.haptic = function (ms) {
+        if (!window.hapticEnabled()) return;
+        try { if (navigator.vibrate) { navigator.vibrate(ms || 8); return; } } catch (e) {}
+        try { ensure(); lbl.click(); } catch (e) {}
+      };
+      var LIGHT = '.qe-key-btn,.qe-type-btn,#qe-main-chips button,#qe-sub-chips button,.cal-day-btn,#qe-date-today,#qe-date-yest,.ftype-chip,#btn-jump-today,#btn-mode-day,#btn-mode-month,#btn-avatar,.cal-handle';
+      var HEAVY = '#qe-save-btn,#qe-save-again-btn';
+      document.addEventListener('click', function (e) {
+        var t = e.target; if (!t || !t.closest) return;
+        if (t.closest(HEAVY)) window.haptic(18);
+        else if (t.closest(LIGHT)) window.haptic(8);
+      }, true);
+    })();
+    /* ---- 離線/元件載入失敗時，不要留黑畫面 ---- */
+    (function () {
+      setTimeout(function () {
+        if (window.__finModuleOK) return;
+        var box = document.createElement('div');
+        box.id = 'boot-failed';
+        box.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px;text-align:center;background:#101520;color:#e2e8f0;font:600 15px/1.6 -apple-system,system-ui,sans-serif';
+        box.innerHTML = '<div style="font-size:18px;font-weight:800">App 元件尚未載入完成</div>' +
+          '<div style="color:#94a3b8;font-size:13px;max-width:300px">' + (navigator.onLine ? '網路較慢或載入被中斷。' : '目前離線，且這支手機尚未完整快取。請先連上網路開啟一次 App，之後離線即可使用。') + '</div>' +
+          '<button id="boot-retry" style="padding:10px 22px;border-radius:999px;background:#4a7c78;color:#fff;font-weight:800;border:0">重新載入</button>';
+        document.body.appendChild(box);
+        document.getElementById('boot-retry').onclick = function () { location.reload(); };
+        var iv = setInterval(function () { if (window.__finModuleOK) { box.remove(); clearInterval(iv); } }, 400);
+      }, 9000);
+    })();
+  </script>
   <script src="https://cdn.tailwindcss.com" defer></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
   <style>
@@ -265,7 +308,7 @@
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=9">
+  <link rel="stylesheet" href="modern-theme.css?v=10">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
@@ -375,11 +418,14 @@
           <select id="select-month" aria-label="選擇月份" class="hidden"></select>
         </div>
 
-        <button id="btn-book-picker" class="px-2.5 h-8 rounded-lg btn-secondary text-xs font-bold flex items-center gap-1 max-w-[155px]">
+        <div class="flex items-center gap-1.5 min-w-0">
+        <button id="btn-avatar" type="button" aria-label="帳號與頭像" class="avatar-btn shrink-0"><span id="avatar-slot"></span></button>
+        <button id="btn-book-picker" class="px-2.5 h-8 rounded-lg btn-secondary text-xs font-bold flex items-center gap-1 max-w-[132px] min-w-0">
           <i data-lucide="book-open" class="w-3.5 h-3.5 text-cyan-400 shrink-0"></i>
           <span id="txt-active-book" class="truncate">個人帳本</span>
           <i data-lucide="chevrons-up-down" class="w-3 h-3 opacity-60 shrink-0"></i>
         </button>
+        </div>
         <select id="select-book" aria-label="切換帳本" class="hidden"><option value="personal">個人帳本</option></select>
       </div>
 
@@ -456,6 +502,7 @@
             <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
           </div>
           <div id="moze-calendar-grid" class="grid grid-cols-7 gap-y-1 text-center text-xs"></div>
+          <button type="button" id="cal-drag-handle" class="cal-handle" aria-label="下拉展開整月、上滑收合為一週"><span></span></button>
         </div>
 
         <!-- 搜尋與橫向 Chips 類型篩選（含細線分隔） -->
@@ -1015,6 +1062,7 @@
       doc, getDoc, setDoc, deleteDoc, collection, query, where, getDocs, addDoc, writeBatch
     } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-firestore.js";
 
+    window.__finModuleOK = true;
     const firebaseConfig = {
       apiKey: "AIzaSyBrQyAT77t3aZDJa1QQ0gbORKbjg_wu4oY",
       authDomain: "my-salary-eb7bb.firebaseapp.com",
@@ -1340,7 +1388,7 @@
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        ["book-picker-modal", "manage-modal", "stock-modal", "salary-modal", "accounts-modal", "add-account-modal", "qe-modal", "drafts-modal", "csv-modal", "wizard-modal", "invoice-modal", "photo-modal", "onboarding-modal", "privacy-modal", "feedback-modal", "delete-account-modal"].forEach(id => {
+        ["book-picker-modal", "manage-modal", "stock-modal", "salary-modal", "accounts-modal", "add-account-modal", "qe-modal", "drafts-modal", "csv-modal", "wizard-modal", "invoice-modal", "photo-modal", "onboarding-modal", "privacy-modal", "feedback-modal", "delete-account-modal", "profile-modal"].forEach(id => {
           document.getElementById(id)?.classList.add("hidden");
         });
       }
@@ -2492,7 +2540,85 @@
     })();
   </script>
 
-  <script type="module" src="./stage3-addons.js?v=13"></script>
-  <script type="module" src="./quick-entry.js?v=12"></script>
+  <!-- 帳號與頭像 -->
+  <div id="profile-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-sheet w-full max-w-md p-5 space-y-4 text-sm">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold">帳號與頭像</h3>
+        <button aria-label="關閉視窗" onclick="document.getElementById('profile-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div class="flex flex-col items-center gap-2">
+        <div id="profile-avatar-big" class="avatar-big"></div>
+        <div class="flex gap-2">
+          <label for="avatar-file" class="px-3 py-1.5 rounded-xl btn-secondary text-xs font-bold cursor-pointer">更換頭像</label>
+          <button type="button" id="avatar-remove" class="px-3 py-1.5 rounded-xl btn-secondary text-xs font-bold">移除自訂頭像</button>
+        </div>
+        <input type="file" id="avatar-file" accept="image/*" class="hidden">
+        <div class="text-[11px] text-slate-400">自訂頭像只存在這台裝置，不會上傳雲端</div>
+      </div>
+      <div class="rounded-2xl border p-3 space-y-1.5 text-xs" id="profile-info"></div>
+      <button type="button" id="btn-haptic-toggle" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold text-sm">
+        <span>按鍵觸覺回饋</span><span id="haptic-state" class="text-xs font-bold"></span>
+      </button>
+      <button type="button" id="profile-logout" class="w-full py-2.5 rounded-2xl btn-secondary font-bold text-rose-400">登出</button>
+    </div>
+  </div>
+
+  <script>
+    /* ---- 所有底部彈窗：往下拖曳即可關閉 ---- */
+    (function () {
+      function attach(ov) {
+        if (ov.__sw) return;
+        var card = ov.querySelector('.modal-sheet, .qe-sheet');
+        if (!card) return;
+        ov.__sw = true;
+        var sx = 0, sy = 0, dy = 0, t0 = 0, armed = false, drag = false;
+        function reset() { card.style.transition = ''; card.style.transform = ''; }
+        card.addEventListener('touchstart', function (e) {
+          armed = false; drag = false;
+          if (e.touches.length !== 1) return;
+          var t = e.touches[0], r = card.getBoundingClientRect();
+          if (t.clientY - r.top > 84 || card.scrollTop > 2) return;
+          if (e.target.closest && e.target.closest('input,select,textarea')) return;
+          sx = t.clientX; sy = t.clientY; dy = 0; t0 = Date.now(); armed = true;
+        }, { passive: true });
+        card.addEventListener('touchmove', function (e) {
+          if (!armed) return;
+          var t = e.touches[0], mx = t.clientX - sx; dy = t.clientY - sy;
+          if (!drag) {
+            if (dy > 8 && dy > Math.abs(mx)) { drag = true; card.style.transition = 'none'; }
+            else if (dy < -8 || Math.abs(mx) > 14) { armed = false; return; }
+            else return;
+          }
+          e.preventDefault();
+          card.style.transform = 'translateY(' + Math.max(0, dy) + 'px)';
+        }, { passive: false });
+        function end() {
+          if (!armed || !drag) { armed = false; return; }
+          armed = false; drag = false;
+          var v = dy / Math.max(1, Date.now() - t0);
+          if (dy > 110 || (dy > 48 && v > 0.55)) {
+            card.style.transition = 'transform .2s ease';
+            card.style.transform = 'translateY(105%)';
+            setTimeout(function () { ov.classList.add('hidden'); reset(); }, 190);
+          } else {
+            card.style.transition = 'transform .2s ease';
+            card.style.transform = '';
+            setTimeout(reset, 210);
+          }
+        }
+        card.addEventListener('touchend', end, { passive: true });
+        card.addEventListener('touchcancel', end, { passive: true });
+        new MutationObserver(function () { if (!ov.classList.contains('hidden')) reset(); })
+          .observe(ov, { attributes: true, attributeFilter: ['class'] });
+      }
+      function scan() { document.querySelectorAll('[role="dialog"]').forEach(attach); }
+      scan();
+      new MutationObserver(scan).observe(document.body, { childList: true });
+    })();
+  </script>
+
+  <script type="module" src="./stage3-addons.js?v=14"></script>
+  <script type="module" src="./quick-entry.js?v=13"></script>
 </body>
 </html>
