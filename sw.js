@@ -1,4 +1,4 @@
-const CACHE_NAME = "finance-pwa-v16";
+const CACHE_NAME = "finance-pwa-v17";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -10,22 +10,15 @@ const CORE_ASSETS = [
   "./icon-512x512.png"
 ];
 
-const EXTERNAL_CDN_ASSETS = [
-  "https://cdn.tailwindcss.com",
-  "https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"
-];
-
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
-      await cache.addAll(CORE_ASSETS);
-      await Promise.allSettled(
-        EXTERNAL_CDN_ASSETS.map((url) =>
-          fetch(new Request(url, { mode: "no-cors" }))
-            .then((res) => (res ? cache.put(url, res) : null))
-            .catch(() => null)
-        )
-      );
+      for (const asset of CORE_ASSETS) {
+        try {
+          const res = await fetch(asset, { cache: "reload" });
+          if (res && res.ok) await cache.put(asset, res);
+        } catch (e) {}
+      }
     }).then(() => self.skipWaiting())
   );
 });
@@ -62,26 +55,10 @@ self.addEventListener("fetch", (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(req, { ignoreSearch: true }).then((cached) => cached || caches.match("./index.html")))
-    );
-    return;
-  }
-
-  if (url.hostname === "cdn.tailwindcss.com" || url.hostname === "unpkg.com") {
-    event.respondWith(
-      caches.match(req, { ignoreSearch: true }).then((cached) => {
-        const netFetch = fetch(new Request(req.url, { mode: "no-cors" }))
-          .then((res) => {
-            if (res) {
-              const clone = res.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
-            }
-            return res;
-          })
-          .catch(() => cached);
-        return cached || netFetch;
-      })
+        .catch(() =>
+          caches.match(req, { ignoreSearch: true })
+            .then((cached) => cached || caches.match("./index.html", { ignoreSearch: true }))
+        )
     );
   }
 });
-```[cite: 26]
