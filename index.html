@@ -307,10 +307,10 @@
         var el = Date.now() - t0;
         p += (88 - p) * 0.045;
         bar.style.width = p.toFixed(1) + "%";
-       if (!navigator.onLine) {
-  txt.textContent = "目前為離線模式，正在載入本機資料…";
-  if (el > 600) finish();
-}
+        if (!navigator.onLine) {
+          txt.textContent = "目前為離線模式，正在載入本機資料…";
+          if (el > 600) finish();
+        }
         if (el > 3000) txt.textContent = "網路連線較慢，正在準備登入畫面…";
         if (el > 12000) finish();
       }, 60);
@@ -1028,6 +1028,7 @@
     const ONBOARDING_SEEN_KEY = "financeOnboardingSeenV1";
     const STARTER_DISMISSED_KEY = "financeStarterDismissedV1";
     const PROJ_COLLAPSED_KEY = "mozeProjCollapsedV1";
+    const HAS_SESSION_KEY = "financeHasSessionV1";
 
     const DEFAULT_CATEGORIES = {
       "飲食": ["早餐", "午餐", "晚餐", "飲料/點心", "聚餐"],
@@ -1056,6 +1057,16 @@
       return "tk_" + Array.from(arr, b => b.toString(16).padStart(2, "0")).join("");
     }
 
+    function hasCachedSession() {
+      try { return localStorage.getItem(HAS_SESSION_KEY) === "1"; } catch (e) { return false; }
+    }
+    function setCachedSession(val) {
+      try {
+        if (val) localStorage.setItem(HAS_SESSION_KEY, "1");
+        else localStorage.removeItem(HAS_SESSION_KEY);
+      } catch (e) {}
+    }
+
     if (window.lucide) lucide.createIcons();
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
@@ -1066,7 +1077,7 @@
 
     let currentUser = null;
     let userProfile = { gasUrl: "", shortcutToken: "" };
-    let globalData = null;
+    let globalData = { assets: { months: [getCurrentRocMonthLabel()], accounts: [] }, salary: {} };
     let hiddenAccounts = [];
     let portfolioByMonth = {};
     let categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
@@ -1082,6 +1093,7 @@
     const loadedSharedMonths = new Map();
     let allPersonalFetched = false;
     let allSharedFetched = new Set();
+    let offlinePreviewBooted = false;
 
     let projectCollapsed = (() => {
       try { return localStorage.getItem(PROJ_COLLAPSED_KEY) !== "0"; } catch (e) { return true; }
@@ -1187,6 +1199,7 @@
     }
 
     async function ensureCurrentSelectedMonthLoaded(force = false) {
+      if (!currentUser) return;
       const mLabel = selectMonth?.options?.[selectMonth.selectedIndex]?.text || "";
       const ym = monthLabelToYmPrefix(mLabel);
       if (!ym) return;
@@ -1194,6 +1207,7 @@
     }
 
     async function ensureRecentSixMonthsLoaded() {
+      if (!currentUser) return;
       const months = globalData?.assets?.months || [];
       const recent = months.slice(Math.max(0, months.length - 6));
       for (const lbl of recent) {
@@ -1202,8 +1216,12 @@
       }
     }
 
+    function getEffectiveUser() {
+      return currentUser || (hasCachedSession() ? { uid: "offline-cache", email: "" } : null);
+    }
+
     window.__FINANCE_APP__ = {
-      getState: () => ({ currentUser, userProfile, globalData, hiddenAccounts, portfolioByMonth, categories, projects, presetCombos, sharedBooks, activeBookId, personalTx, sharedTx, forexRates }),
+      getState: () => ({ currentUser: getEffectiveUser(), userProfile, globalData, hiddenAccounts, portfolioByMonth, categories, projects, presetCombos, sharedBooks, activeBookId, personalTx, sharedTx, forexRates }),
       reloadAll: async () => {
         loadedPersonalMonths.clear();
         loadedSharedMonths.clear();
@@ -1305,6 +1323,21 @@
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
 
+    // 離線且曾登入時，提前顯示主畫面快取，不被登入頁擋住
+    function bootOfflineCachePreview() {
+      if (offlinePreviewBooted || currentUser || navigator.onLine || !hasCachedSession()) return;
+      offlinePreviewBooted = true;
+      document.getElementById("auth-screen").classList.add("hidden");
+      document.getElementById("app").classList.remove("hidden");
+      populateMonthsDropdown();
+      populateBookDropdown();
+      renderAll();
+      window.dispatchEvent(new CustomEvent("finance:ready", { detail: { user: getEffectiveUser(), offline: true } }));
+      if (window.lucide) lucide.createIcons();
+    }
+    setTimeout(bootOfflineCachePreview, 120);
+    window.addEventListener("offline", bootOfflineCachePreview);
+
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         ["book-picker-modal", "manage-modal", "stock-modal", "salary-modal", "accounts-modal", "add-account-modal", "qe-modal", "drafts-modal", "csv-modal", "wizard-modal", "invoice-modal", "photo-modal", "onboarding-modal", "privacy-modal", "feedback-modal", "delete-account-modal"].forEach(id => {
@@ -1372,7 +1405,7 @@
       updateStarterBanner();
     });
     document.getElementById("btn-init-starter-data")?.addEventListener("click", async () => {
-      if (!currentUser) return;
+      if (!currentUser) return window.showToast("離線狀態無法建立新帳戶，請連網後再試", true);
       const curLabel = getCurrentRocMonthLabel();
       if (!globalData?.assets?.months?.length) {
         globalData = { assets: { months: [curLabel], accounts: [] }, salary: {} };
@@ -1430,7 +1463,7 @@
     });
 
     document.getElementById("btn-export-full-json")?.addEventListener("click", async () => {
-      if (!currentUser) return;
+      if (!currentUser) return window.showToast("請先連網登入後再匯出完整雲端資料", true);
       window.showToast("正在整理完整資料包...");
       await fetchAllTransactionsForActiveBook(false);
       const bundle = {
@@ -1457,7 +1490,7 @@
       if (window.lucide) lucide.createIcons();
     });
     document.getElementById("btn-exec-delete-account")?.addEventListener("click", async () => {
-      if (!currentUser) return;
+      if (!currentUser) return window.showToast("請先連網登入後再執行刪除帳號", true);
       const confirmTxt = document.getElementById("inp-confirm-delete-account").value.trim();
       if (confirmTxt !== "刪除帳號") {
         return window.showToast("請完整輸入「刪除帳號」四個字", true);
@@ -1486,6 +1519,7 @@
           deleteDoc(doc(db, "users", uid, "profile", "info"))
         ]);
         try { if (window.__PhotoDB) { const allP = await window.__PhotoDB.all(); for (const [k] of allP) await window.__PhotoDB.del(k); } } catch (e) {}
+        setCachedSession(false);
         await deleteUser(currentUser);
         document.getElementById("delete-account-modal").classList.add("hidden");
         window.showToast("帳號與雲端資料已永久刪除");
@@ -1605,6 +1639,7 @@
     });
 
     async function fetchExchangeRates() {
+      if (!navigator.onLine) return;
       try {
         const res = await fetch("https://open.er-api.com/v6/latest/TWD");
         const data = await res.json();
@@ -1702,6 +1737,8 @@
     });
 
     document.getElementById("btn-logout").addEventListener("click", () => {
+      setCachedSession(false);
+      offlinePreviewBooted = false;
       loadedPersonalMonths.clear();
       loadedSharedMonths.clear();
       allPersonalFetched = false;
@@ -1716,6 +1753,7 @@
       if (window.__bootDone) window.__bootDone();
       if (user) {
         currentUser = user;
+        setCachedSession(true);
         document.getElementById("auth-screen").classList.add("hidden");
         document.getElementById("app").classList.remove("hidden");
         if (window.lucide) lucide.createIcons();
@@ -1729,7 +1767,7 @@
         updateStarterBanner();
         let seenOnb = false;
         try { seenOnb = localStorage.getItem(ONBOARDING_SEEN_KEY) === "1"; } catch (e) {}
-        if (!seenOnb) {
+        if (!seenOnb && navigator.onLine) {
           setTimeout(() => openOnboarding(0), 350);
         }
         if (new URLSearchParams(location.search).get("action") === "add") {
@@ -1737,6 +1775,10 @@
         }
       } else {
         currentUser = null;
+        if (!navigator.onLine && hasCachedSession()) {
+          bootOfflineCachePreview();
+          return;
+        }
         window.dispatchEvent(new CustomEvent("finance:logout"));
         document.getElementById("auth-screen").classList.remove("hidden");
         document.getElementById("app").classList.add("hidden");
@@ -1760,7 +1802,7 @@
         if (profSnap.exists()) {
           userProfile = { gasUrl: "", shortcutToken: "", ...profSnap.data() };
         }
-        if (!userProfile.shortcutToken) {
+        if (!userProfile.shortcutToken && navigator.onLine) {
           userProfile.shortcutToken = generateSecureToken();
           await setDoc(doc(db, "users", uid, "profile", "info"), {
             email: currentUser.email,
@@ -1814,7 +1856,7 @@
               const invitedLower = (Array.isArray(data.invitedEmails) ? data.invitedEmails : []).map(x => String(x || "").toLowerCase());
               if (!invitedLower.includes(normEmail)) continue;
               const members = Array.isArray(data.members) ? data.members : [];
-              if (!members.includes(uid)) {
+              if (!members.includes(uid) && navigator.onLine) {
                 members.push(uid);
                 await setDoc(doc(db, "sharedBooks", d.id), { members }, { merge: true });
               }
@@ -1986,6 +2028,7 @@
       updateStarterBanner();
       const mIdx = parseInt(selectMonth.value || "0", 10);
       const isShared = activeBookId !== "personal";
+      const myEmail = (currentUser?.email || "").toLowerCase();
 
       const bar = document.getElementById("shared-balance-bar");
       if (isShared) {
@@ -1993,7 +2036,7 @@
         let mePaid = 0, otherPaid = 0;
         (sharedTx || []).forEach(tx => {
           const amt = Math.abs(Number(tx.amount || 0));
-          if ((tx.payerEmail || "").toLowerCase() === (currentUser.email || "").toLowerCase()) mePaid += amt;
+          if (myEmail && (tx.payerEmail || "").toLowerCase() === myEmail) mePaid += amt;
           else otherPaid += amt;
         });
         document.getElementById("txt-shared-settlement").textContent = `我已付 NT$ ${Math.round(mePaid).toLocaleString()} · 對方已付 NT$ ${Math.round(otherPaid).toLocaleString()}`;
@@ -2388,7 +2431,7 @@
       let ticker = raw;
       if (!ticker.includes(".TW") && !ticker.includes(".TWO")) ticker = (/[A-Z]$/.test(ticker) && ticker.startsWith("00")) ? ticker + ".TWO" : ticker + ".TW";
       let name = ticker, price = 0;
-      if (userProfile.gasUrl && userProfile.gasUrl.startsWith("https://script.google.com")) {
+      if (userProfile.gasUrl && userProfile.gasUrl.startsWith("https://script.google.com") && navigator.onLine) {
         try {
           const idTok = await currentUser.getIdToken();
           const res = await fetch(userProfile.gasUrl, {
