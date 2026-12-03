@@ -317,7 +317,7 @@
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=11">
+  <link rel="stylesheet" href="modern-theme.css?v=12">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
@@ -615,11 +615,6 @@
               </div>
             </div>
             <div class="text-xs text-slate-400" id="txt-fx-rates"></div>
-            <div id="sheet-sync-row" class="hidden flex items-center gap-1.5 pt-2 border-t text-xs">
-              <span class="text-slate-400 flex-1 min-w-0">Google Sheet 同步（修改後會自動推送）</span>
-              <button id="btn-sheet-pull" type="button" class="btn-secondary px-2.5 py-1 rounded-lg font-semibold shrink-0">從 Sheet 載入</button>
-              <button id="btn-sheet-push" type="button" class="btn-secondary px-2.5 py-1 rounded-lg font-semibold shrink-0">推送到 Sheet</button>
-            </div>
           </div>
           <div id="assets-list" class="space-y-2"></div>
         </div>
@@ -1180,7 +1175,6 @@
     function syncGasVisibilityUI() {
       const hasGas = !!(userProfile.gasUrl && userProfile.gasUrl.startsWith("https://script.google.com"));
       document.getElementById("btn-sync-sheet")?.classList.toggle("hidden", !hasGas);
-      document.getElementById("sheet-sync-row")?.classList.toggle("hidden", !hasGas);
     }
 
     function updateStarterBanner() {
@@ -1687,6 +1681,19 @@
       document.getElementById("txt-current-month").textContent = label;
     }
 
+    async function switchActiveBook(nextBookId) {
+      activeBookId = nextBookId || "personal";
+      selectBook.value = activeBookId;
+      document.getElementById("txt-active-book").textContent = activeBookId === "personal"
+        ? "個人帳本"
+        : (sharedBooks.find(x => x.id === activeBookId)?.title || "共同帳本");
+      sharedTx = [];
+      await ensureCurrentSelectedMonthLoaded(false);
+      renderAll();
+    }
+
+    selectBook.addEventListener("change", () => switchActiveBook(selectBook.value));
+
     document.getElementById("btn-book-picker").addEventListener("click", () => {
       const listEl = document.getElementById("book-picker-list");
       const items = [{ id: "personal", title: "個人帳本" }, ...sharedBooks.map(b => ({ id: b.id, title: "共同：" + (b.title || "共同帳本") }))];
@@ -1698,15 +1705,8 @@
       `).join("");
       listEl.querySelectorAll(".pick-book-btn").forEach(b => {
         b.addEventListener("click", async () => {
-          activeBookId = b.dataset.bid;
-          selectBook.value = activeBookId;
-          document.getElementById("txt-active-book").textContent = activeBookId === "personal"
-            ? "個人帳本"
-            : (sharedBooks.find(x => x.id === activeBookId)?.title || "共同帳本");
           document.getElementById("book-picker-modal").classList.add("hidden");
-          sharedTx = [];
-          await ensureCurrentSelectedMonthLoaded(false);
-          renderAll();
+          await switchActiveBook(b.dataset.bid);
         });
       });
       document.getElementById("book-picker-modal").classList.remove("hidden");
@@ -1789,11 +1789,15 @@
           try {
             await sendEmailVerification(cred.user);
           } catch (vErr) {}
-          showAuthInfo("註冊成功！已寄出驗證信至 " + email + "，請先至信箱完成驗證後再使用共同帳本。");
+          await signOut(auth);
+          authMode = "login";
+          applyAuthMode();
+          showAuthInfo("註冊成功！已寄出驗證信至 " + email + "，請先至信箱點擊驗證連結後再登入。");
         } else {
           const cred = await signInWithEmailAndPassword(auth, email, pw);
           if (cred.user.providerData.some(p => p.providerId === "password") && !cred.user.emailVerified) {
             try { await sendEmailVerification(cred.user); } catch (vErr) {}
+            await signOut(auth);
             showAuthError("此電子郵件尚未完成驗證，已補寄驗證信，請點擊信中連結後再重新登入。");
           }
         }
@@ -1827,6 +1831,9 @@
     onAuthStateChanged(auth, async (user) => {
       if (window.__bootDone) window.__bootDone();
       if (user) {
+        if (user.providerData.some(p => p.providerId === "password") && !user.emailVerified) {
+          return;
+        }
         currentUser = user;
         setCachedSession(true);
         document.getElementById("auth-screen").classList.add("hidden");
@@ -1952,63 +1959,10 @@
       await setDoc(doc(db, "users", currentUser.uid, "settings", "preferences"), payload, { merge: true });
     }
 
-    let sheetPushTimer = null, suppressSheetPush = false;
-    function hasGasUrl() { return !!(userProfile.gasUrl && userProfile.gasUrl.startsWith("https://script.google.com")); }
-
     async function saveOverviewCloud() {
       if (!currentUser || !globalData) return;
       await setDoc(doc(db, "users", currentUser.uid, "overview", "latest"), globalData, { merge: true });
-      if (!suppressSheetPush && hasGasUrl()) {
-        clearTimeout(sheetPushTimer);
-        sheetPushTimer = setTimeout(() => { pushOverviewToSheet(false); }, 2500);
-      }
     }
-
-    function overviewPayload() {
-      return { assets: globalData?.assets || { months: [], accounts: [] }, salary: globalData?.salary || {}, portfolio: portfolioByMonth || {}, hiddenAccounts: hiddenAccounts || [] };
-    }
-    async function callGas(body) {
-      const idTok = await currentUser.getIdToken();
-      const res = await fetch(userProfile.gasUrl, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ ...body, idToken: idTok })
-      });
-      return await res.json();
-    }
-    async function pushOverviewToSheet(manual) {
-      if (!hasGasUrl() || !currentUser) { if (manual) window.showToast("尚未設定個人 GAS 網址", true); return false; }
-      if (!navigator.onLine) { if (manual) window.showToast("目前離線，無法同步到 Google Sheet", true); return false; }
-      try {
-        if (manual) window.showToast("正在推送到 Google Sheet...");
-        const json = await callGas({ action: "syncOverview", ...overviewPayload() });
-        if (json.status === "success") { if (manual) window.showToast("已同步到 Google Sheet"); return true; }
-        if (manual) window.showToast("Sheet 同步失敗：" + (json.message || "未知錯誤"), true);
-      } catch (e) {
-        if (manual) window.showToast("Sheet 同步連線失敗", true);
-      }
-      return false;
-    }
-    async function pullOverviewFromSheet() {
-      if (!hasGasUrl() || !currentUser) return window.showToast("尚未設定個人 GAS 網址", true);
-      if (!confirm("從 Google Sheet 載入「帳戶與薪資分配」資料？\n會以 Sheet 內容覆蓋目前 App 內的帳戶與薪資數字。")) return;
-      try {
-        window.showToast("正在從 Google Sheet 載入...");
-        const json = await callGas({ action: "readOverview" });
-        if (json.status !== "success" || !json.assets || !Array.isArray(json.assets.accounts)) {
-          return window.showToast("載入失敗：" + (json.message || "Sheet 尚無資料，請先按「推送到 Sheet」"), true);
-        }
-        globalData.assets = { ...(globalData.assets || {}), months: json.assets.months || globalData.assets?.months || [], accounts: json.assets.accounts };
-        if (json.salary && typeof json.salary === "object") globalData.salary = { ...(globalData.salary || {}), ...json.salary };
-        suppressSheetPush = true;
-        try { await saveOverviewCloud(); } finally { suppressSheetPush = false; }
-        populateMonthsDropdown();
-        renderAll();
-        window.showToast("已從 Google Sheet 載入");
-      } catch (e) { window.showToast("Sheet 載入連線失敗", true); }
-    }
-    document.getElementById("btn-sheet-push")?.addEventListener("click", () => pushOverviewToSheet(true));
-    document.getElementById("btn-sheet-pull")?.addEventListener("click", pullOverviewFromSheet);
 
     function populateMonthsDropdown() {
       const months = globalData?.assets?.months || [getCurrentRocMonthLabel()];
@@ -2822,7 +2776,7 @@
     })();
   </script>
 
-  <script type="module" src="./stage3-addons.js?v=14"></script>
-  <script type="module" src="./quick-entry.js?v=14"></script>
+  <script type="module" src="./stage3-addons.js?v=15"></script>
+  <script type="module" src="./quick-entry.js?v=15"></script>
 </body>
 </html>

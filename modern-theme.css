@@ -370,16 +370,10 @@ html body .qe-inv-badge button {
 
 html body .qe-key-btn {
   border:1px solid var(--btn-sec-border); border-radius:14px;
-  min-height:clamp(36px, 5.6dvh, 48px);
-  font-size:18px; font-weight:800; padding:0;
+  font-weight:800; padding:0;
   background:var(--btn-sec-bg); color:var(--ink);
 }
 html body .qe-key-btn:active { background:var(--tint-accent); }
-
-@media (max-height:700px) {
-  html body .qe-key-btn { min-height:34px; font-size:17px; }
-  html body .qe-sheet #qe-amount-display { font-size:1.4rem; }
-}
 
 /* ---------- 6. 月曆 / 明細列 / 滑動操作 / 篩選 ---------- */
 html body .cal-day-btn {
@@ -503,7 +497,7 @@ html body .qe-sub-chip.is-on {
 /* 明細列照片標記 */
 html body .qe-photo-badge { display:inline-block; vertical-align:middle; font-size:12px; cursor:pointer; }
 
-/* ---------- 6. 月曆下拉把手 / 頭像 / 全螢幕記帳 ---------- */
+/* ---------- 10. 月曆下拉把手 / 頭像 / 全螢幕記帳 ---------- */
 html body .cal-handle {
   display:flex; align-items:center; justify-content:center; width:100%;
   padding:6px 0 2px; margin-top:2px; background:transparent; border:0; cursor:pointer;
@@ -628,7 +622,7 @@ html body .qe-sheet #qe-save-btn, html body .qe-sheet #qe-save-again-btn {
   min-height:clamp(42px, 6.2dvh, 54px); font-size:14px; font-weight:800; border-radius:14px; padding:0 4px;
 }
 @media (max-height:700px) {
-  html body .qe-sheet .qe-key-btn, html body .qe-sheet #qe-save-btn, html body .qe-sheet #qe-save-again-btn { min-height:38px; }
+  html body .qe-sheet .qe-key-btn, html body .qe-sheet #qe-save-btn, html body .qe-sheet #qe-save-again-btn { min-height:38px; font-size:17px; }
   html body .qe-sheet .qe-amount { font-size:1.6rem; }
   html body .qe-cat-ico { width:42px; height:42px; }
 }

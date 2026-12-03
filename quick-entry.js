@@ -1896,6 +1896,8 @@ async function commitQuickTx(keepOpen) {
     document.getElementById("qe-amount-display").textContent = "0";
     document.getElementById("qe-name-input").value = "";
     document.getElementById("qe-merchant-inp").value = "";
+    document.getElementById("qe-fee-inp").value = "";
+    document.getElementById("qe-tags-inp").value = "";
   } else {
     document.getElementById("qe-modal").classList.add("hidden");
   }
