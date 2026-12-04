@@ -46,8 +46,9 @@
           var btn = document.createElement('button');
           btn.type = 'button';
           btn.textContent = '復原';
-          btn.style.cssText = 'margin-left:10px;padding:2px 8px;border-radius:999px;background:var(--accent);color:#fff;font-weight:800;border:none;cursor:pointer;';
-          btn.addEventListener('click', function () {
+          btn.style.cssText = 'margin-left:10px;padding:3px 10px;border-radius:999px;background:var(--accent);color:#fff;font-weight:800;border:none;cursor:pointer;position:relative;z-index:2;';
+          btn.addEventListener('click', function (ev) {
+            ev.stopPropagation();
             clearTimeout(tt);
             el.className = '';
             var fn = undoHandler;
@@ -286,7 +287,7 @@
 
     #toast {
       position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom,0px) + 78px); transform:translate(-50%,12px);
-      z-index:95; padding:9px 16px; border-radius:999px; font-size:13px; font-weight:700; color:var(--ink);
+      z-index:96; padding:9px 16px; border-radius:999px; font-size:13px; font-weight:700; color:var(--ink);
       background:var(--glass-strong); border:1px solid var(--card-border); box-shadow:var(--shadow);
       opacity:0; pointer-events:none; transition:opacity .22s,transform .22s; white-space:nowrap; max-width:94vw;
     }
@@ -2472,20 +2473,29 @@
     document.getElementById("btn-add-fund-account")?.addEventListener("click", () => openAddAccount("專戶"));
 
     async function deleteAccountByName(name) {
-      const accs = globalData?.assets?.accounts || [];
-      const idx = accs.findIndex(a => a.name === name);
+      if (!globalData?.assets?.accounts) return false;
+      const list = globalData.assets.accounts;
+      const idx = list.findIndex(a => a.name === name);
       if (idx < 0) return false;
       const used = [...(personalTx || []), ...(sharedTx || [])].filter(t => t.account === name || t.toAccount === name).length;
       const msg = `確定刪除帳戶「${name}」？` + (used ? `\n已有 ${used} 筆記帳使用此帳戶，記帳紀錄會保留，但餘額不再計入此帳戶。` : "");
       if (!confirm(msg)) return false;
-      const removed = accs.splice(idx, 1)[0];
+      const removed = JSON.parse(JSON.stringify(list[idx]));
+      list.splice(idx, 1);
       await saveOverviewCloud();
       renderAll();
       window.showToast(`已刪除帳戶「${name}」`, false, async () => {
-        accs.splice(Math.min(idx, accs.length), 0, removed);
+        if (!Array.isArray(globalData?.assets?.accounts)) globalData.assets.accounts = [];
+        const curList = globalData.assets.accounts;
+        if (!curList.some(a => a.name === removed.name)) {
+          curList.splice(Math.min(idx, curList.length), 0, removed);
+        }
         await saveOverviewCloud();
+        if (!document.getElementById("accounts-modal")?.classList.contains("hidden")) {
+          buildAccountsEditor();
+        }
         renderAll();
-        window.showToast("已復原帳戶");
+        window.showToast(`已復原帳戶「${removed.name}」`);
       });
       return true;
     }
@@ -2922,7 +2932,7 @@
     })();
   </script>
 
-  <script type="module" src="./stage3-addons.js?v=16"></script>
-  <script type="module" src="./quick-entry.js?v=16"></script>
+  <script type="module" src="./stage3-addons.js?v=17"></script>
+  <script type="module" src="./quick-entry.js?v=17"></script>
 </body>
 </html>

@@ -260,11 +260,12 @@ function evaluateSafeMath(expr) {
   return stack.reduce((a, b) => a + b, 0);
 }
 
+// 僅依時段預選分類，不預設金額與名稱（金額維持 0）
 function getSmartMealSeed() {
   const h = new Date().getHours();
-  if (h >= 5 && h < 10) return { mainCat: "飲食", subCat: "早餐", name: "早餐", amount: 55 };
-  if (h >= 11 && h < 14) return { mainCat: "飲食", subCat: "午餐", name: "午餐", amount: 120 };
-  if (h >= 17 && h < 21) return { mainCat: "飲食", subCat: "晚餐", name: "晚餐", amount: 150 };
+  if (h >= 5 && h < 10) return { mainCat: "飲食", subCat: "早餐" };
+  if (h >= 11 && h < 14) return { mainCat: "飲食", subCat: "午餐" };
+  if (h >= 17 && h < 21) return { mainCat: "飲食", subCat: "晚餐" };
   return null;
 }
 
@@ -1125,7 +1126,7 @@ function updateFanHint() {
     t = it.isMore ? "放開 → 更多類別"
       : (it.subs && it.subs.length ? `${it.mainCat} · 滑向子類別，或放開直接記帳` : `${it.mainCat} · 放開記帳`);
   } else if (fanExpanded) {
-    t = `選子類別，或再點一次「${fanExpanded._item.mainCat}」直接記帳`;
+    t = `滑向子類別（回中央「＋」可重選主類別）`;
   }
   hint.textContent = t;
   hint.classList.toggle("show", !!t);
@@ -1206,23 +1207,39 @@ function fanDragMove(e) {
   if (!d.moved && Math.hypot(x - d.sx, y - d.sy) > 14) d.moved = true;
   if (!d.moved) return;
 
+  // 1. 優先偵測是否滑到已展開的子類別
   const sub = fanExpanded ? fanHit(".qe-sub.in", x, y) : null;
   if (sub) {
     if (sub !== fanHotSub) fanTick();
     setFanHot(fanExpanded, sub);
     return;
   }
-  const main = fanHit(".qe-main", x, y);
-  if (main) {
-    if (main !== fanExpanded) { expandFanSubs(main); }
-    if (main !== fanHotMain || fanHotSub) fanTick();
-    setFanHot(main, null);
-    return;
-  }
+
+  // 2. 若手指退回中央「＋」按鈕附近，收合子類別並解鎖，允許重選主類別
   const btn = document.getElementById("qe-center-fan-btn");
   if (btn) {
     const br = btn.getBoundingClientRect();
-    if (Math.hypot(x - (br.left + br.width / 2), y - (br.top + br.height / 2)) < 44) collapseFanSubs();
+    if (Math.hypot(x - (br.left + br.width / 2), y - (br.top + br.height / 2)) < 46) {
+      if (fanExpanded) collapseFanSubs();
+      setFanHot(null, null);
+      return;
+    }
+  }
+
+  // 3. 若已展開某個主類別的子類別，往外圈移動時鎖定不誤觸其他主類別
+  if (fanExpanded) {
+    const onParent = fanHit(".qe-main", x, y) === fanExpanded;
+    setFanHot(onParent ? fanExpanded : null, null);
+    return;
+  }
+
+  // 4. 尚未展開子類別時，正常偵測並展開觸碰到的主類別
+  const main = fanHit(".qe-main", x, y);
+  if (main) {
+    expandFanSubs(main);
+    if (main !== fanHotMain || fanHotSub) fanTick();
+    setFanHot(main, null);
+    return;
   }
   setFanHot(null, null);
 }
