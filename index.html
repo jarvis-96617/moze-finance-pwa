@@ -728,12 +728,12 @@
             <span class="flex items-center gap-2.5"><i data-lucide="download" class="w-4 h-4 text-cyan-400"></i> 匯出我的全部資料（JSON 完整包）</span>
             <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
           </button>
-          <button id="btn-sync-sheet" class="hidden w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
-            <span class="flex items-center gap-2.5"><i data-lucide="cloud-upload" class="w-4 h-4 text-cyan-400"></i> 同步明細至個人 Google Sheet</span>
+          <button id="btn-backfill-month" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
+            <span class="flex items-center gap-2.5"><i data-lucide="history" class="w-4 h-4 text-blue-400"></i> 補齊過去月份（手動輸入資產）</span>
             <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
           </button>
-          <button id="btn-add-month" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
-            <span class="flex items-center gap-2.5"><i data-lucide="calendar-plus" class="w-4 h-4 text-blue-400"></i> 新增下一個月份欄位</span>
+          <button id="btn-sync-sheet" class="hidden w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
+            <span class="flex items-center gap-2.5"><i data-lucide="cloud-upload" class="w-4 h-4 text-cyan-400"></i> 同步明細至個人 Google Sheet</span>
             <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
           </button>
         </div>
@@ -1075,6 +1075,23 @@
       </div>
       <div><span class="text-slate-400">帳戶名稱</span><input type="text" id="new-acc-name" class="w-full p-2 mt-1" placeholder="例如：薪轉銀行、常用信用卡"></div>
       <div><span class="text-slate-400">初始/當月金額</span><input type="number" inputmode="decimal" id="new-acc-val" class="w-full p-2 mt-1" value="0"></div>
+      <div id="new-acc-card-box" class="hidden space-y-2.5 p-2.5 rounded-xl border border-amber-500/30 bg-amber-500/5">
+        <div class="font-bold text-amber-400">信用卡設定（會同步出現在「卡費補水」）</div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><span class="text-slate-400">帳單截止日（每月幾號）</span><input type="number" inputmode="numeric" min="1" max="31" id="new-acc-closing" class="w-full p-2 mt-1" placeholder="例：10"></div>
+          <div><span class="text-slate-400">繳款日（每月幾號）</span><input type="number" inputmode="numeric" min="1" max="31" id="new-acc-due" class="w-full p-2 mt-1" placeholder="例：25"></div>
+        </div>
+        <div><span class="text-slate-400">繳款帳戶</span><select id="new-acc-payacc" class="w-full p-2 mt-1"></select></div>
+        <div>
+          <span class="text-slate-400">繳款提醒（可複選，會產生手機行事曆提醒）</span>
+          <div class="flex flex-wrap gap-3 mt-1.5">
+            <label class="flex items-center gap-1"><input type="checkbox" class="new-acc-remind" value="0"> 當天</label>
+            <label class="flex items-center gap-1"><input type="checkbox" class="new-acc-remind" value="1" checked> 前 1 天</label>
+            <label class="flex items-center gap-1"><input type="checkbox" class="new-acc-remind" value="3" checked> 前 3 天</label>
+            <label class="flex items-center gap-1"><input type="checkbox" class="new-acc-remind" value="7"> 前 7 天</label>
+          </div>
+        </div>
+      </div>
       <button id="btn-confirm-add-account" class="w-full py-3 btn-primary font-bold rounded-2xl">確認新增帳戶</button>
     </div>
   </div>
@@ -1297,6 +1314,8 @@
     }
 
     window.__FINANCE_APP__ = {
+      saveOverview: () => saveOverviewCloud(),
+      rerender: () => renderAll(),
       getState: () => ({ currentUser: getEffectiveUser(), userProfile, globalData, hiddenAccounts, portfolioByMonth, categories, projects, presetCombos, sharedBooks, activeBookId, personalTx, sharedTx, forexRates }),
       reloadAll: async () => {
         loadedPersonalMonths.clear();
@@ -1377,7 +1396,7 @@
           const prevIdx = months.length - 1;
           months.push(label);
           (globalData.assets.accounts || []).forEach(a => { a.values.push(prevIdx >= 0 ? (a.values[prevIdx] || 0) : 0); });
-          ["baseSalary", "pension", "dailyExpense", "subscription", "mortgage", "luna", "investment", "investCost"].forEach(k => {
+          ["baseSalary", "pension", "overtime", "dailyExpense", "subscription", "mortgage", "luna", "investment", "investCost"].forEach(k => {
             if (Array.isArray(globalData.salary?.[k]) && prevIdx >= 0) globalData.salary[k].push(globalData.salary[k][prevIdx] || 0);
           });
         }
@@ -2005,7 +2024,55 @@
         : (sharedBooks.find(x => x.id === activeBookId)?.title || "共同帳本");
     }
 
-    document.getElementById("btn-add-month").addEventListener("click", async () => {
+    document.getElementById("btn-backfill-month")?.addEventListener("click", async () => {
+      if (!currentUser) return window.showToast("請連網並登入後再補齊月份", true);
+      const months = globalData?.assets?.months;
+      if (!Array.isArray(months) || !months.length) return window.showToast("尚無資產資料，請先建立帳戶", true);
+      const useRoc = parseInt(String(months[0]).split("/")[0], 10) < 1911;
+      const toKey = (label) => {
+        const p = String(label).split("/");
+        let y = parseInt(p[0], 10); const m = parseInt(p[1], 10);
+        if (isNaN(y) || isNaN(m) || m < 1 || m > 12) return null;
+        if (y < 1911) y += 1911;
+        return y * 100 + m;
+      };
+      const input = prompt(`輸入要補齊的月份（可一次輸入多個，用逗號或空白分隔）\n例如：${useRoc ? "114/10, 114/11, 114/12" : "2025/10, 2025/11"}`, "");
+      if (!input || !input.trim()) return;
+      const wanted = [];
+      for (const raw of input.split(/[,，、\s]+/).filter(Boolean)) {
+        const k = toKey(raw.replace(/[年-]/g, "/").replace(/月$/, ""));
+        if (!k || k < 199001 || k > 209912) return window.showToast(`無法辨識月份「${raw}」，請用 年/月 格式`, true);
+        const y = Math.floor(k / 100), mo = k % 100;
+        wanted.push({ k, label: `${useRoc ? y - 1911 : y}/${String(mo).padStart(2, "0")}` });
+      }
+      if (wanted.length > 36) return window.showToast("一次最多補 36 個月", true);
+      let added = 0, firstLabel = "";
+      wanted.sort((a, b) => a.k - b.k).forEach(({ k, label }) => {
+        if (months.some(x => toKey(x) === k)) return;
+        let idx = months.findIndex(x => (toKey(x) ?? 0) > k);
+        if (idx < 0) idx = months.length;
+        const oldLen = months.length;
+        months.splice(idx, 0, label);
+        (globalData.assets.accounts || []).forEach(a => { if (Array.isArray(a.values) && a.values.length === oldLen) a.values.splice(idx, 0, 0); });
+        Object.keys(globalData.salary || {}).forEach(key => {
+          const arr = globalData.salary[key];
+          if (Array.isArray(arr) && arr.length === oldLen) arr.splice(idx, 0, 0);
+        });
+        if (!firstLabel) firstLabel = label;
+        added++;
+      });
+      if (!added) return window.showToast("這些月份都已經存在", true);
+      try { await saveOverviewCloud(); } catch (e) { return window.showToast("儲存失敗，請檢查網路後再試", true); }
+      populateMonthsDropdown();
+      selectMonth.value = String(months.indexOf(firstLabel));
+      updateMonthDisplay();
+      await ensureCurrentSelectedMonthLoaded(false);
+      renderAll();
+      window.showToast(`已建立 ${added} 個月份，請輸入 ${firstLabel} 的帳戶餘額`);
+      document.getElementById("btn-edit-accounts")?.click();
+    });
+
+    document.getElementById("btn-add-month")?.addEventListener("click", async () => {
       const curLabel = getCurrentRocMonthLabel();
       const months = globalData?.assets?.months || [curLabel];
       const last = months[months.length - 1] || curLabel;
@@ -2024,7 +2091,7 @@
         (globalData.assets.accounts || []).forEach(a => {
           a.values.push(prevIdx >= 0 ? (a.values[prevIdx] || 0) : 0);
         });
-        ["baseSalary", "pension", "dailyExpense", "subscription", "mortgage", "luna", "investment", "investCost"].forEach(k => {
+        ["baseSalary", "pension", "overtime", "dailyExpense", "subscription", "mortgage", "luna", "investment", "investCost"].forEach(k => {
           if (Array.isArray(globalData.salary?.[k]) && prevIdx >= 0) {
             globalData.salary[k].push(globalData.salary[k][prevIdx] || 0);
           }
@@ -2495,16 +2562,32 @@
         nameInp.focus();
         return window.showToast(`已有同名帳戶「${name}」，請換一個名稱`, true);
       }
+      let cardCfg = null;
+      if (cat === "信用卡") {
+        const cd = parseInt(document.getElementById("new-acc-closing").value, 10);
+        const dd = parseInt(document.getElementById("new-acc-due").value, 10);
+        const okDay = (n) => Number.isInteger(n) && n >= 1 && n <= 31;
+        if (document.getElementById("new-acc-closing").value !== "" && !okDay(cd)) return window.showToast("帳單截止日請填 1–31", true);
+        if (document.getElementById("new-acc-due").value !== "" && !okDay(dd)) return window.showToast("繳款日請填 1–31", true);
+        cardCfg = {
+          closingDay: okDay(cd) ? cd : null,
+          dueDay: okDay(dd) ? dd : null,
+          payAccount: document.getElementById("new-acc-payacc").value || "",
+          remindDays: Array.from(document.querySelectorAll(".new-acc-remind:checked")).map(x => parseInt(x.value, 10))
+        };
+      }
       const btn = document.getElementById("btn-confirm-add-account");
       btn.disabled = true;
       try {
         const len = (globalData.assets.months || []).length || 1;
         const vals = Array(len).fill(0); vals[len - 1] = val;
-        globalData.assets.accounts.push({ category: cat, name, values: vals });
+        globalData.assets.accounts.push({ category: cat, name, values: vals, ...(cardCfg ? { card: cardCfg } : {}) });
         await saveOverviewCloud();
         document.getElementById("add-account-modal").classList.add("hidden");
         nameInp.value = "";
         document.getElementById("new-acc-val").value = "0";
+        document.getElementById("new-acc-closing").value = "";
+        document.getElementById("new-acc-due").value = "";
         renderAll();
         window.showToast(`已新增${cat}帳戶「${name}」`);
       } catch (err) {
@@ -2514,9 +2597,23 @@
       }
     });
 
+    function refreshNewAccCardBox() {
+      const isCard = document.getElementById("new-acc-cat")?.value === "信用卡";
+      document.getElementById("new-acc-card-box")?.classList.toggle("hidden", !isCard);
+      if (!isCard) return;
+      const pay = document.getElementById("new-acc-payacc");
+      const banks = (globalData?.assets?.accounts || []).filter(a => a.category === "銀行" || a.category === "現金");
+      pay.innerHTML = banks.length
+        ? banks.map(b => `<option value="${String(b.name).replace(/"/g, "&quot;")}">${String(b.name).replace(/</g, "&lt;")}</option>`).join("")
+        : `<option value="">（尚無銀行帳戶，可稍後在卡費補水設定）</option>`;
+    }
+    document.getElementById("new-acc-cat")?.addEventListener("change", refreshNewAccCardBox);
+    document.getElementById("btn-add-account-modal")?.addEventListener("click", refreshNewAccCardBox);
+
     function openAddAccount(cat) {
       const sel = document.getElementById("new-acc-cat");
       if (sel && cat) sel.value = cat;
+      refreshNewAccCardBox();
       document.getElementById("add-account-modal").classList.remove("hidden");
       setTimeout(() => document.getElementById("new-acc-name")?.focus(), 50);
     }
@@ -3021,7 +3118,7 @@
     })();
   </script>
 
-  <script type="module" src="./stage3-addons.js?v=19"></script>
-  <script type="module" src="./quick-entry.js?v=19"></script>
+  <script type="module" src="./stage3-addons.js?v=21"></script>
+  <script type="module" src="./quick-entry.js?v=20"></script>
 </body>
 </html>

@@ -980,53 +980,107 @@ const DATE8_RE = /(?:^|[^\d])((?:19|20)\d{2})(\d{2})(\d{2})(?!\d)/;
 const INV_RE = /(?:^|[^A-Za-z])([A-Za-z]{2})[- ]?(\d{8})(?!\d)/;
 
 function parseInvoices(text) {
-  const lines = String(text || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const lines = String(text || "").replace(/^\uFEFF/, "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   if (!lines.length) return [];
   let map = null, start = 0;
   const first = splitRow(lines[0]);
-  if (first.some(c => /日期/.test(c)) && first.some(c => /金額|總計|合計/.test(c))) {
+  // 表頭可能是「日期」或發票存摺的「消費時間」；金額可能是「總計」「合計」「金額」
+  if (first.some(c => /日期|時間/.test(c)) && first.some(c => /金額|總計|合計/.test(c))) {
+    const idx = (re, ex) => first.findIndex(c => re.test(c) && !(ex && ex.test(c)));
     map = {
-      date: first.findIndex(c => /日期/.test(c)),
-      amt: first.findIndex(c => /金額|總計|合計/.test(c) && !/稅/.test(c)),
-      no: first.findIndex(c => /發票號碼|發票編號/.test(c)),
-      store: first.findIndex(c => /賣方|店家|商店|商家|營業人/.test(c))
+      date: idx(/日期|消費時間|時間/),
+      amt: idx(/總計|合計|金額/, /稅|單價/),
+      sub: idx(/小計/),
+      no: idx(/發票號碼|發票編號/),
+      store: idx(/店家|商店|商家|營業人|賣方名稱|賣方/, /統編|統一編號/)
     };
     start = 1;
   }
   const out = [];
-  for (let i = start; i < lines.length; i++) {
-    const cells = splitRow(lines[i]);
-    let date = "", amount = NaN, no = "", store = "";
-    if (map && map.date >= 0 && map.amt >= 0) {
-      const dm = (cells[map.date] || "").match(DATE_RE) || (cells[map.date] || "").match(DATE8_RE);
-      if (dm) date = toIso(dm[1], dm[2], dm[3]);
-      amount = parseFloat(String(cells[map.amt] || "").replace(/[^\d.\-]/g, ""));
-      no = map.no >= 0 ? (cells[map.no] || "").replace(/[- ]/g, "").toUpperCase() : "";
-      store = map.store >= 0 ? (cells[map.store] || "") : "";
-    } else {
-      let rest = lines[i];
-      const im = rest.match(INV_RE);
-      if (im) {
-        no = (im[1] + im[2]).toUpperCase();
-        rest = rest.replace(im[0], " ");
-      }
-      const dm = rest.match(DATE_RE) || rest.match(DATE8_RE);
-      if (dm) {
-        date = toIso(dm[1], dm[2], dm[3]);
-        rest = rest.replace(dm[0], " ");
-      }
-      const nums = rest.match(/\d[\d,]*(?:\.\d+)?/g) || [];
-      if (nums.length) {
-        amount = parseFloat(nums[nums.length - 1].replace(/,/g, ""));
-        rest = rest.replace(nums[nums.length - 1], " ");
-      }
-      store = rest.split(/[,\t|]+/).map(x => x.trim()).filter(x => x && !/^\d+$/.test(x)).sort((a, b) => b.length - a.length)[0] || "";
+  if (map && map.date >= 0 && map.amt >= 0) {
+    // 發票存摺匯出：一張發票會有多行（品項、折扣），「總計」通常只寫在第一行 → 依發票號碼合併成一筆
+    const groups = new Map();
+    for (let i = start; i < lines.length; i++) {
+      const cells = splitRow(lines[i]);
+      const dc = cells[map.date] || "";
+      const dm = dc.match(DATE_RE) || dc.match(DATE8_RE);
+      const no = map.no >= 0 ? (cells[map.no] || "").replace(/[- ]/g, "").toUpperCase() : "";
+      const tm = dc.match(/(\d{1,2}):(\d{2})/);
+      const amtRaw = String(cells[map.amt] || "").replace(/[^\d.\-]/g, "");
+      const amt = amtRaw === "" ? NaN : parseFloat(amtRaw);
+      const subRaw = map.sub >= 0 ? String(cells[map.sub] || "").replace(/[^\d.\-]/g, "") : "";
+      const sub = subRaw === "" ? 0 : (parseFloat(subRaw) || 0);
+      const store = map.store >= 0 ? (cells[map.store] || "") : "";
+      const key = no || ("row" + i);
+      let g = groups.get(key);
+      if (!g) { g = { date: "", time: "", amount: NaN, subSum: 0, no, store: "" }; groups.set(key, g); }
+      if (!g.time && tm) g.time = `${tm[1].padStart(2, "0")}:${tm[2]}`;
+      if (!g.date && dm) g.date = toIso(dm[1], dm[2], dm[3]);
+      if (!g.store && store) g.store = store;
+      if (isNaN(g.amount) && !isNaN(amt)) g.amount = amt;
+      g.subSum += sub;
     }
+    groups.forEach(g => {
+      const amount = !isNaN(g.amount) ? g.amount : g.subSum;
+      if (!g.date || isNaN(amount) || amount <= 0) return;
+      out.push({ date: g.date, time: g.time, amount, no: g.no, store: g.store });
+    });
+    return out;
+  }
+  for (let i = start; i < lines.length; i++) {
+    let date = "", amount = NaN, no = "", store = "";
+    let rest = lines[i];
+    const im = rest.match(INV_RE);
+    if (im) {
+      no = (im[1] + im[2]).toUpperCase();
+      rest = rest.replace(im[0], " ");
+    }
+    const dm = rest.match(DATE_RE) || rest.match(DATE8_RE);
+    if (dm) {
+      date = toIso(dm[1], dm[2], dm[3]);
+      rest = rest.replace(dm[0], " ");
+    }
+    const nums = rest.match(/\d[\d,]*(?:\.\d+)?/g) || [];
+    if (nums.length) {
+      amount = parseFloat(nums[nums.length - 1].replace(/,/g, ""));
+      rest = rest.replace(nums[nums.length - 1], " ");
+    }
+    store = rest.split(/[,\t|]+/).map(x => x.trim()).filter(x => x && !/^[\d:\s]+$/.test(x)).sort((a, b) => b.length - a.length)[0] || "";
     if (!date || isNaN(amount) || amount <= 0) continue;
-    if (!no) { const im = (cells.join(" ")).match(INV_RE); if (im) no = (im[1] + im[2]).toUpperCase(); }
     out.push({ date, amount, no, store });
   }
   return out;
+}
+
+const INV_CAT_RULES = [
+  [/蝦皮|momo|PChome|博客來|Coupang|酷澎|淘寶/i, "購物", "網購"],
+  [/優步|Uber(?!\s?Eats)|計程車|台灣大車隊|LINE\s?TAXI/i, "交通", "計程車/Uber"],
+  [/影城|威秀|秀泰|電影|KTV|錢櫃|好樂迪/, "娛樂", "電影/影音"],
+  [/百貨|新光三越|遠百|SOGO|太平洋|Uniqlo|UNIQLO|ZARA|H&M/i, "購物", "服飾配件"],
+  [/Apple|Google|Netflix|Spotify|YouTube|Steam|Microsoft|OpenAI|Anthropic|訂閱/i, "娛樂", "遊戲/訂閱"],
+  [/天然氣|瓦斯|台電|電力|自來水|水費/, "家居", "水電瓦斯"],
+  [/電信|遠傳|台灣大哥大|台灣之星|網路/, "家居", "網路/電信"],
+  [/中油|台塑石油|加油|停車/, "交通", "加油/停車"],
+  [/捷運|高鐵|台鐵|鐵路|公車|客運|悠遊卡/, "交通", "捷運/公車"],
+  [/藥局|藥妝|診所|醫院|牙醫|屈臣氏|康是美/, "醫療", "門診/藥局"],
+  [/全家|7-?ELEVEN|統一超商|萊爾富|超商|超市|全聯|楓康|家樂福|美廉社|大潤發|頂好/i, "生活", "超商/超市"],
+  [/餐|鍋|堡|早午餐|麵|飯|食|咖啡|茶|飲|麥當勞|便當|小吃|燒|屋|坊|館|壽司|拉麵|火鍋|漢堡|披薩|富胖達|foodpanda|Uber\s?Eats|星巴克|路易莎|吃到飽/i, "飲食", "__MEAL__"]
+];
+function guessInvoiceCategory(inv, categories) {
+  const cats = categories || {};
+  let main = "", sub = "";
+  for (const [re, m, s] of INV_CAT_RULES) {
+    if (!re.test(inv.store || "")) continue;
+    main = m; sub = s;
+    if (s === "__MEAL__") {
+      const h = parseInt(String(inv.time || "12:00").split(":")[0], 10);
+      sub = h < 10 ? "早餐" : (h < 15 ? "午餐" : "晚餐");
+    }
+    break;
+  }
+  if (main && Array.isArray(cats[main])) return { mainCat: main, subCat: cats[main].includes(sub) ? sub : (cats[main][0] || "") };
+  if (Array.isArray(cats["其他"])) return { mainCat: "其他", subCat: cats["其他"].includes("未分類") ? "未分類" : (cats["其他"][0] || "") };
+  return { mainCat: main || "其他", subCat: sub || "未分類" };
 }
 
 function dayDiff(a, b) { return Math.abs((Date.parse(a) - Date.parse(b)) / 86400000); }
@@ -1103,9 +1157,18 @@ function openInvoiceModal() {
       }
     };
 
+    const bulkAccs = (state.globalData?.assets?.accounts || []).filter(a =>
+      !(state.hiddenAccounts || []).includes(a.name) && !["證券", "專戶"].includes(a.category) && !/日幣|韓幣|美金|美元|JPY|KRW|USD|\.TW/.test(a.name));
+    bulkAccs.sort((a, b) => (a.category === "現金" ? 0 : 1) - (b.category === "現金" ? 0 : 1));
+
     resEl.innerHTML = `
       <div class="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-1.5">
         <div class="font-bold text-rose-400">有發票、沒記帳（${unmatched.length}）</div>
+        ${unmatched.length ? `<div class="flex items-center gap-2 pb-1.5 border-b">
+          <span class="text-slate-400 shrink-0">補記到</span>
+          <select id="inv-bulk-acc" class="p-1 text-xs font-semibold min-w-0 flex-1">${bulkAccs.map(a => `<option value="${e(a.name)}">${e(a.name)}</option>`).join("")}</select>
+          <button id="inv-bulk-add" class="shrink-0 px-2.5 py-1 rounded-lg btn-primary font-bold">全部補記</button>
+        </div>` : ""}
         ${unmatched.map((inv, i) => `
           <div class="flex items-center justify-between gap-2 py-1 border-b last:border-0">
             <div class="min-w-0"><div class="font-semibold truncate">${e(inv.store || "（無店家）")} · NT$ ${fmt(inv.amount)}</div><div class="text-slate-400">${e(inv.date)} ${e(inv.no)}</div></div>
@@ -1137,6 +1200,39 @@ function openInvoiceModal() {
         window.__openQuickSheet?.(null, { type: "支出", amount: inv.amount, name: inv.store || "", date: inv.date, invoiceNo: inv.no });
       };
     });
+
+    const bulkBtn = resEl.querySelector("#inv-bulk-add");
+    if (bulkBtn) bulkBtn.onclick = async () => {
+      const uid = auth.currentUser?.uid;
+      if (!uid) return window.showToast("尚未登入，無法補記", true);
+      const acc = resEl.querySelector("#inv-bulk-acc")?.value;
+      if (!acc) return window.showToast("請先建立一個帳戶再補記", true);
+      const total = unmatched.reduce((s, x) => s + x.amount, 0);
+      if (!confirm(`將 ${unmatched.length} 筆發票（合計 NT$ ${fmt(total)}）補記為「支出」，帳戶：${acc}。\n分類會依店家自動判斷，補記後可逐筆修改。確定嗎？`)) return;
+      bulkBtn.disabled = true;
+      let ok = 0, fail = 0;
+      for (const inv of unmatched.slice()) {
+        try {
+          const timeStr = inv.time || "12:00";
+          const ts = Date.parse(`${inv.date.replace(/-/g, "/")} ${timeStr}`);
+          const cat = guessInvoiceCategory(inv, state.categories);
+          const payload = {
+            type: "支出", account: acc, toAccount: "", currency: "TWD", amount: inv.amount, fee: 0, discount: 0,
+            mainCat: cat.mainCat, subCat: cat.subCat, name: inv.store || "發票", merchant: inv.store || "",
+            date: inv.date, time: timeStr, ts: isNaN(ts) ? Date.now() : ts, project: "", tags: "",
+            payerEmail: auth.currentUser?.email || "", payerLabel: auth.currentUser?.email || "",
+            hasPhoto: false, invoiceNo: inv.no || "", updatedAt: new Date().toISOString()
+          };
+          const ref = isShared
+            ? await addDoc(collection(db, "sharedBooks", state.activeBookId, "transactions"), payload)
+            : await addDoc(collection(db, "users", uid, "transactions"), payload);
+          window.__FINANCE_APP__?.upsertLocalTx?.({ id: ref.id, ...payload }, isShared ? state.activeBookId : "personal");
+          ok++;
+        } catch (err) { fail++; }
+      }
+      window.showToast(fail ? `已補記 ${ok} 筆，${fail} 筆失敗` : `已補記 ${ok} 筆`, !!fail);
+      runComparison();
+    };
 
     resEl.querySelectorAll("[data-bind-one]").forEach(btn => {
       btn.onclick = () => bindSingleInvoice(matched[parseInt(btn.dataset.bindOne, 10)]);
