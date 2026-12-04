@@ -627,3 +627,47 @@ html body .qe-sheet #qe-save-btn, html body .qe-sheet #qe-save-again-btn {
   html body .qe-cat-ico { width:42px; height:42px; }
 }
 html body .modal-sheet, html body .qe-sheet { overscroll-behavior:contain; }
+
+/* ===== 薪資分配：加項 / 扣項 / 分配 顏色區分 ===== */
+:root { --sal-sky:#4f86b8; }
+:root[data-theme="dark"] { --sal-sky:#8db6dd; }
+html body .sal-add    { --sal-c:var(--green); }
+html body .sal-deduct { --sal-c:var(--red); }
+html body .sal-alloc  { --sal-c:var(--sal-sky); }
+
+html body .sal-legend { display:flex; gap:6px; flex-wrap:wrap; }
+html body .sal-chip {
+  font-size:11px; font-weight:700; line-height:1; padding:4px 8px; border-radius:999px;
+  color:var(--sal-c); border:1px solid var(--sal-c); background:rgba(148,163,184,.08);
+}
+@supports (background: color-mix(in srgb, red 10%, transparent)) {
+  html body .sal-chip { background:color-mix(in srgb, var(--sal-c) 12%, transparent); }
+}
+
+html body .sal-row {
+  display:flex; align-items:center; gap:8px; padding:7px 10px; border-radius:12px;
+  border-left:3px solid var(--sal-c); background:rgba(148,163,184,.08);
+}
+@supports (background: color-mix(in srgb, red 10%, transparent)) {
+  html body .sal-row { background:color-mix(in srgb, var(--sal-c) 9%, transparent); }
+}
+html body .sal-row .sal-tag { font-size:10px; font-weight:800; color:var(--sal-c); min-width:26px; }
+html body .sal-row .sal-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink-2); }
+html body .sal-row .sal-amt { font-weight:800; font-variant-numeric:tabular-nums; color:var(--sal-c); }
+
+html body .sal-edit-row {
+  padding:10px; border-radius:14px; border:1px solid var(--card-border); border-left:4px solid var(--sal-c);
+  background:rgba(148,163,184,.06);
+}
+@supports (background: color-mix(in srgb, red 10%, transparent)) {
+  html body .sal-edit-row { background:color-mix(in srgb, var(--sal-c) 7%, transparent); }
+}
+html body .sal-edit-row .sal-type-sel { color:var(--sal-c); font-weight:700; }
+html body .sal-hidden-row { background:var(--slate-bg); }
+
+html body .sal-preview {
+  display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:10px 12px; border-radius:14px;
+  background:var(--tint-accent); border:1px solid var(--tint-accent-b); font-size:12px;
+}
+html body .sal-preview > div { display:flex; flex-direction:column; gap:2px; }
+html body .sal-preview b { font-size:1.05rem; font-weight:800; color:var(--accent); font-variant-numeric:tabular-nums; }

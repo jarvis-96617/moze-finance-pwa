@@ -318,7 +318,7 @@
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=12">
+  <link rel="stylesheet" href="modern-theme.css?v=13">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
@@ -623,27 +623,22 @@
         <div id="sub-salary" class="asset-sub-panel hidden space-y-2">
           <div class="glass-card p-3 space-y-2.5">
             <div class="flex justify-between items-start pb-2 border-b">
-              <span class="text-xs font-medium text-slate-400 uppercase">實發總薪資 (扣完提撥)</span>
+              <span class="text-xs font-medium text-slate-400 uppercase">實發總薪資 (加項 − 扣項)</span>
               <button id="btn-edit-salary" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">編輯本月薪資</button>
             </div>
             <div class="flex items-baseline gap-1">
               <span class="text-xs text-slate-400">NT$</span>
               <span id="txt-total-salary">0</span>
             </div>
-            <div class="grid grid-cols-3 gap-2 pt-2 border-t text-xs">
-              <div><div class="text-slate-400">應發本薪</div><div id="txt-base-salary" class="font-semibold mt-0.5">0</div></div>
-              <div><div class="text-slate-400">固定扣除</div><div id="txt-pension" class="font-semibold text-rose-400 mt-0.5">-0</div></div>
-              <div><div class="text-slate-400">加班 / 補發</div><div id="txt-overtime" class="font-semibold text-emerald-400 mt-0.5">+0</div></div>
+            <div id="salary-income-box" class="space-y-1.5 pt-2 border-t text-xs"></div>
+            <div class="sal-legend pt-1">
+              <span class="sal-chip sal-add">加項</span><span class="sal-chip sal-deduct">扣項</span><span class="sal-chip sal-alloc">分配</span>
             </div>
           </div>
 
           <div class="glass-card p-3 space-y-2 text-sm">
             <h3 class="text-sm font-semibold text-slate-300 pb-1.5 border-b">支出分配與活存儲蓄</h3>
-            <div class="flex justify-between py-1 border-b"><span class="text-slate-400">1. 每月日常花費</span><span id="txt-daily-expense" class="font-semibold">0</span></div>
-            <div class="flex justify-between py-1 border-b"><span class="text-slate-400">2. 訂閱費用</span><span id="txt-subscription" class="font-semibold">0</span></div>
-            <div class="flex justify-between py-1 border-b"><span class="text-slate-400">3. 房貸／房租扣款</span><span id="txt-mortgage" class="font-semibold">0</span></div>
-            <div class="flex justify-between py-1 border-b"><span class="text-slate-400">4. 投資扣款</span><span id="txt-invest" class="font-semibold">0</span></div>
-            <div class="flex justify-between py-1 border-b"><span class="text-slate-400">5. 專用基金提撥</span><span id="txt-luna-deposit" class="font-semibold">0</span></div>
+            <div id="salary-alloc-box" class="space-y-1.5 text-xs"></div>
             <div class="flex justify-between pt-1"><span class="font-bold text-cyan-400">本月剩餘活存</span><span id="txt-savings" class="font-extrabold text-lg text-emerald-400">0</span></div>
           </div>
         </div>
@@ -1034,16 +1029,20 @@
         <h3 class="text-base font-bold" id="salary-modal-title">編輯薪資分配</h3>
         <button aria-label="關閉視窗" onclick="document.getElementById('salary-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
-      <div class="space-y-2 text-xs">
-        <div><span class="text-slate-400">應發本薪</span><input type="number" inputmode="decimal" id="in-salary" class="w-full p-2 mt-1"></div>
-        <div><span class="text-slate-400">固定扣除</span><input type="number" inputmode="decimal" id="in-pension" class="w-full p-2 mt-1"></div>
-        <div><span class="text-slate-400">加班 / 補發</span><input type="number" inputmode="decimal" id="in-overtime" class="w-full p-2 mt-1"></div>
-        <div><span class="text-slate-400">每月日常花費</span><input type="number" inputmode="decimal" id="in-daily" class="w-full p-2 mt-1"></div>
-        <div><span class="text-slate-400">訂閱費用</span><input type="number" inputmode="decimal" id="in-sal-sub" class="w-full p-2 mt-1"></div>
-        <div><span class="text-slate-400">房貸／房租扣款</span><input type="number" inputmode="decimal" id="in-sal-mort" class="w-full p-2 mt-1"></div>
-        <div><span class="text-slate-400">投資扣款</span><input type="number" inputmode="decimal" id="in-sal-inv" class="w-full p-2 mt-1"></div>
-        <div><span class="text-slate-400">專用基金提撥</span><input type="number" inputmode="decimal" id="in-sal-luna" class="w-full p-2 mt-1"></div>
+      <div class="flex items-center justify-between gap-2 text-xs">
+        <div class="sal-legend">
+          <span class="sal-chip sal-add">加項</span><span class="sal-chip sal-deduct">扣項</span><span class="sal-chip sal-alloc">分配</span>
+        </div>
+        <button id="btn-sal-copy-prev" type="button" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">套用上月金額</button>
       </div>
+      <div id="salary-edit-list" class="space-y-2 text-xs"></div>
+      <button id="btn-sal-add-item" type="button" class="w-full py-2 btn-secondary rounded-xl text-xs font-semibold">＋ 新增項目</button>
+      <div id="salary-hidden-box" class="hidden space-y-1.5 text-xs"></div>
+      <div class="sal-preview">
+        <div><span class="text-slate-400">實發總薪資</span><b id="sal-prev-total">0</b></div>
+        <div><span class="text-slate-400">本月剩餘活存</span><b id="sal-prev-savings">0</b></div>
+      </div>
+      <p class="text-[11px] leading-relaxed text-slate-400">加項會加進總薪、扣項會從總薪扣掉，分配則從總薪撥出去用來算剩餘活存。預設項目只能隱藏（隱藏後不列入計算），自訂項目可以刪除。項目名稱與類型各月份共用，金額每月各自儲存。</p>
       <button id="btn-apply-salary" class="w-full py-3 btn-primary font-bold rounded-2xl">套用薪資</button>
     </div>
   </div>
@@ -1396,9 +1395,7 @@
           const prevIdx = months.length - 1;
           months.push(label);
           (globalData.assets.accounts || []).forEach(a => { a.values.push(prevIdx >= 0 ? (a.values[prevIdx] || 0) : 0); });
-          ["baseSalary", "pension", "overtime", "dailyExpense", "subscription", "mortgage", "luna", "investment", "investCost"].forEach(k => {
-            if (Array.isArray(globalData.salary?.[k]) && prevIdx >= 0) globalData.salary[k].push(globalData.salary[k][prevIdx] || 0);
-          });
+          salaryCarryToNewMonth(prevIdx, months.length - 1);
         }
         try { await saveOverviewCloud(); } catch (e) {}
         populateMonthsDropdown();
@@ -1869,7 +1866,10 @@
         window.dispatchEvent(new CustomEvent("finance:ready", { detail: { user } }));
         fetchExchangeRates().then(() => renderAll());
         await loadAllCloudData();
-        try { await window.__FINANCE_APP__.ensureCurrentMonth(); } catch (e) {}
+        try {
+          const monthCreated = await window.__FINANCE_APP__.ensureCurrentMonth();
+          if (monthCreated) setTimeout(() => window.showToast("已自動建立新月份，薪資項目與金額已沿用上月，請到薪水分配確認"), 800);
+        } catch (e) {}
         await ensureCurrentSelectedMonthLoaded(false);
         window.__finDataReady = true;
         window.dispatchEvent(new CustomEvent("finance:dataReady"));
@@ -1986,6 +1986,288 @@
       await setDoc(doc(db, "users", currentUser.uid, "settings", "preferences"), payload, { merge: true });
     }
 
+    /* ---------- 薪資分配：可自訂項目 ---------- */
+    const SALARY_TYPES = {
+      add: { label: "加項" },
+      deduct: { label: "扣項" },
+      alloc: { label: "分配" }
+    };
+    const DEFAULT_SALARY_ITEMS = [
+      { id: "baseSalary", name: "應發本薪", type: "add" },
+      { id: "overtime", name: "加班 / 補發", type: "add" },
+      { id: "pension", name: "固定扣除", type: "deduct" },
+      { id: "dailyExpense", name: "每月日常花費", type: "alloc" },
+      { id: "subscription", name: "訂閱費用", type: "alloc" },
+      { id: "mortgage", name: "房貸／房租扣款", type: "alloc" },
+      { id: "investment", name: "投資扣款", type: "alloc" },
+      { id: "luna", name: "專用基金提撥", type: "alloc" }
+    ];
+
+    // 取得目前的項目設定（沒設定過就用預設 8 項；缺少的預設項目會自動補回）
+    function getSalaryItems() {
+      const stored = Array.isArray(globalData?.salaryItems) ? globalData.salaryItems : [];
+      const out = [], seen = new Set();
+      stored.forEach(it => {
+        if (!it || !it.id || seen.has(it.id)) return;
+        seen.add(it.id);
+        const def = DEFAULT_SALARY_ITEMS.find(d => d.id === it.id);
+        out.push({
+          id: String(it.id),
+          name: String(it.name || (def ? def.name : "未命名項目")).slice(0, 20),
+          type: SALARY_TYPES[it.type] ? it.type : (def ? def.type : "alloc"),
+          hidden: !!it.hidden,
+          builtin: !!def
+        });
+      });
+      DEFAULT_SALARY_ITEMS.forEach(d => {
+        if (!seen.has(d.id)) out.push({ id: d.id, name: d.name, type: d.type, hidden: false, builtin: true });
+      });
+      return out;
+    }
+
+    function salarySummarize(items, getVal) {
+      let add = 0, deduct = 0, alloc = 0;
+      items.forEach(it => {
+        if (it.hidden) return;
+        const v = Number(getVal(it)) || 0;
+        if (it.type === "add") add += v;
+        else if (it.type === "deduct") deduct += v;
+        else alloc += v;
+      });
+      return { add, deduct, alloc, total: add - deduct, savings: add - deduct - alloc };
+    }
+
+    function computeSalary(mIdx) {
+      const s = globalData?.salary || {};
+      return salarySummarize(getSalaryItems(), it => s[it.id]?.[mIdx]);
+    }
+
+    // 把「實發總薪資」「剩餘活存」寫回 salary.totalSalary / savings（其他功能如月結精靈會讀這兩欄）
+    function syncSalaryTotals(mIdx) {
+      if (!globalData.salary) globalData.salary = {};
+      const s = globalData.salary;
+      const n = (globalData.assets?.months || []).length;
+      ["totalSalary", "savings"].forEach(k => {
+        if (!Array.isArray(s[k])) s[k] = [];
+        while (s[k].length < n) s[k].push(0);
+      });
+      const c = computeSalary(mIdx);
+      s.totalSalary[mIdx] = c.total;
+      s.savings[mIdx] = c.savings;
+      return c;
+    }
+
+    // 新增月份（排在最後）：沿用上個月的所有薪資項目金額當範本
+    function salaryCarryToNewMonth(prevIdx, newIdx) {
+      if (!globalData.salary) globalData.salary = {};
+      const s = globalData.salary;
+      getSalaryItems().forEach(it => {
+        if (!Array.isArray(s[it.id])) s[it.id] = [];
+        while (s[it.id].length < newIdx) s[it.id].push(0);
+        s[it.id][newIdx] = prevIdx >= 0 ? (Number(s[it.id][prevIdx]) || 0) : 0;
+      });
+      if (Array.isArray(s.investCost) && prevIdx >= 0) {
+        while (s.investCost.length < newIdx) s.investCost.push(0);
+        s.investCost[newIdx] = Number(s.investCost[prevIdx]) || 0;
+      }
+      syncSalaryTotals(newIdx);
+    }
+
+    // 補齊過去月份（插在中間）：用前一個月的金額當範本
+    function salaryTemplateFromPrevious(idx) {
+      const s = globalData.salary;
+      if (!s) return;
+      getSalaryItems().forEach(it => {
+        const a = s[it.id];
+        if (Array.isArray(a) && idx > 0 && a.length === (globalData.assets?.months || []).length) {
+          a[idx] = Number(a[idx - 1]) || 0;
+        }
+      });
+      syncSalaryTotals(idx);
+    }
+
+    function fmtSalaryNum(n) { return Math.round(n).toLocaleString(); }
+
+    function renderSalaryCard(mIdx) {
+      const c = syncSalaryTotals(mIdx);
+      const s = globalData.salary;
+      const items = getSalaryItems().filter(i => !i.hidden);
+      const rowHtml = (it) => {
+        const v = Number(s[it.id]?.[mIdx]) || 0;
+        let txt;
+        if (it.type === "alloc") txt = fmtSalaryNum(v);
+        else {
+          const shown = it.type === "deduct" ? -v : v;
+          txt = (shown > 0 ? "+" : shown < 0 ? "−" : "") + fmtSalaryNum(Math.abs(shown));
+        }
+        return `<div class="sal-row sal-${it.type}"><span class="sal-tag">${SALARY_TYPES[it.type].label}</span><span class="sal-name">${window.esc(it.name)}</span><span class="sal-amt">${txt}</span></div>`;
+      };
+      const inc = items.filter(i => i.type !== "alloc");
+      const alloc = items.filter(i => i.type === "alloc");
+      document.getElementById("txt-total-salary").textContent = fmtSalaryNum(c.total);
+      document.getElementById("salary-income-box").innerHTML = inc.length ? inc.map(rowHtml).join("") : '<div class="text-slate-400">尚未設定加項或扣項，請按「編輯本月薪資」新增。</div>';
+      document.getElementById("salary-alloc-box").innerHTML = alloc.length ? alloc.map(rowHtml).join("") : '<div class="text-slate-400">尚未設定分配項目。</div>';
+      document.getElementById("txt-savings").textContent = fmtSalaryNum(c.savings);
+    }
+
+    /* --- 編輯薪資彈窗（以草稿編輯，按「套用薪資」才會存） --- */
+    let salDraft = null;
+
+    function openSalaryEditor() {
+      const mIdx = parseInt(selectMonth.value || "0", 10);
+      const s = globalData?.salary || {};
+      const items = getSalaryItems();
+      const vals = {};
+      items.forEach(it => { vals[it.id] = Number(s[it.id]?.[mIdx]) || 0; });
+      salDraft = { mIdx, items, vals, deleted: [] };
+      const label = selectMonth.options[selectMonth.selectedIndex]?.text || "";
+      document.getElementById("salary-modal-title").textContent = label ? `編輯 ${label} 薪資分配` : "編輯薪資分配";
+      renderSalaryEditor();
+      document.getElementById("salary-modal").classList.remove("hidden");
+    }
+
+    function salaryDraftPreview() {
+      if (!salDraft) return;
+      const c = salarySummarize(salDraft.items, it => salDraft.vals[it.id]);
+      document.getElementById("sal-prev-total").textContent = fmtSalaryNum(c.total);
+      document.getElementById("sal-prev-savings").textContent = fmtSalaryNum(c.savings);
+    }
+
+    function renderSalaryEditor(focusId) {
+      if (!salDraft) return;
+      const order = { add: 0, deduct: 1, alloc: 2 };
+      const visible = salDraft.items.filter(i => !i.hidden).sort((a, b) => order[a.type] - order[b.type]);
+      const hidden = salDraft.items.filter(i => i.hidden);
+      const typeOpts = (cur) => Object.keys(SALARY_TYPES).map(k => `<option value="${k}" ${k === cur ? "selected" : ""}>${SALARY_TYPES[k].label}</option>`).join("");
+      document.getElementById("salary-edit-list").innerHTML = visible.map(it => {
+        const v = salDraft.vals[it.id] || 0;
+        return `
+          <div class="sal-edit-row sal-${it.type}" data-id="${window.esc(it.id)}">
+            <div class="flex gap-1.5">
+              <input type="text" class="sal-name-inp flex-1 min-w-0 p-2" maxlength="20" placeholder="項目名稱，例如：獎金、勞健保、車貸" value="${window.esc(it.name)}">
+              <select class="sal-type-sel p-2" aria-label="項目類型">${typeOpts(it.type)}</select>
+            </div>
+            <div class="flex gap-1.5 mt-1.5">
+              <input type="number" inputmode="decimal" class="sal-amt-inp flex-1 min-w-0 p-2" placeholder="0" value="${v === 0 ? "" : v}">
+              <button type="button" class="sal-hide-btn btn-secondary px-3 rounded-lg font-semibold" data-id="${window.esc(it.id)}">隱藏</button>
+              ${it.builtin ? "" : `<button type="button" class="sal-del-btn btn-secondary px-3 rounded-lg font-semibold text-rose-400" data-id="${window.esc(it.id)}">刪除</button>`}
+            </div>
+          </div>`;
+      }).join("") || '<div class="text-slate-400 py-2 text-center">目前沒有項目，請按下方「＋ 新增項目」。</div>';
+
+      const hbox = document.getElementById("salary-hidden-box");
+      if (hidden.length) {
+        hbox.classList.remove("hidden");
+        hbox.innerHTML = '<div class="text-slate-400 font-semibold">已隱藏的項目（不列入計算）</div>' + hidden.map(it => `
+          <div class="flex items-center justify-between gap-2 p-2 rounded-xl sal-hidden-row">
+            <span class="truncate">${window.esc(it.name)}<span class="text-slate-400 ml-1">· ${SALARY_TYPES[it.type].label}</span></span>
+            <span class="flex gap-1.5 shrink-0">
+              <button type="button" class="sal-show-btn btn-secondary px-3 py-1 rounded-lg font-semibold" data-id="${window.esc(it.id)}">顯示</button>
+              ${it.builtin ? "" : `<button type="button" class="sal-del-btn btn-secondary px-3 py-1 rounded-lg font-semibold text-rose-400" data-id="${window.esc(it.id)}">刪除</button>`}
+            </span>
+          </div>`).join("");
+      } else {
+        hbox.classList.add("hidden");
+        hbox.innerHTML = "";
+      }
+      salaryDraftPreview();
+      if (focusId) {
+        const el = document.querySelector(`#salary-edit-list .sal-edit-row[data-id="${focusId}"] .sal-name-inp`);
+        if (el) { el.focus(); el.scrollIntoView({ block: "center", behavior: "smooth" }); }
+      }
+    }
+
+    (function bindSalaryEditor() {
+      const list = document.getElementById("salary-edit-list");
+      const hbox = document.getElementById("salary-hidden-box");
+      const findItem = (id) => salDraft?.items.find(i => i.id === id);
+      const rowId = (el) => el.closest(".sal-edit-row")?.dataset.id;
+
+      list.addEventListener("input", (e) => {
+        if (!salDraft) return;
+        const id = rowId(e.target); const it = findItem(id);
+        if (!it) return;
+        if (e.target.classList.contains("sal-name-inp")) it.name = e.target.value;
+        else if (e.target.classList.contains("sal-amt-inp")) { salDraft.vals[id] = parseFloat(e.target.value) || 0; salaryDraftPreview(); }
+      });
+      list.addEventListener("change", (e) => {
+        if (!salDraft || !e.target.classList.contains("sal-type-sel")) return;
+        const it = findItem(rowId(e.target));
+        if (!it) return;
+        it.type = e.target.value;
+        renderSalaryEditor();
+      });
+      const onClick = (e) => {
+        if (!salDraft) return;
+        const hideBtn = e.target.closest(".sal-hide-btn");
+        const showBtn = e.target.closest(".sal-show-btn");
+        const delBtn = e.target.closest(".sal-del-btn");
+        if (hideBtn) { const it = findItem(hideBtn.dataset.id); if (it) { it.hidden = true; renderSalaryEditor(); } }
+        else if (showBtn) { const it = findItem(showBtn.dataset.id); if (it) { it.hidden = false; renderSalaryEditor(); } }
+        else if (delBtn) {
+          const id = delBtn.dataset.id; const it = findItem(id);
+          if (it && !it.builtin) {
+            salDraft.items = salDraft.items.filter(x => x.id !== id);
+            delete salDraft.vals[id];
+            salDraft.deleted.push(id);
+            renderSalaryEditor();
+          }
+        }
+      };
+      list.addEventListener("click", onClick);
+      hbox.addEventListener("click", onClick);
+
+      document.getElementById("btn-sal-add-item").addEventListener("click", () => {
+        if (!salDraft) return;
+        const id = "c_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+        salDraft.items.push({ id, name: "", type: "add", hidden: false, builtin: false });
+        salDraft.vals[id] = 0;
+        renderSalaryEditor(id);
+      });
+
+      document.getElementById("btn-sal-copy-prev").addEventListener("click", () => {
+        if (!salDraft) return;
+        if (salDraft.mIdx <= 0) return window.showToast("這是第一個月份，沒有上個月可以套用", true);
+        const s = globalData?.salary || {};
+        const prev = salDraft.mIdx - 1;
+        salDraft.items.forEach(it => { salDraft.vals[it.id] = Number(s[it.id]?.[prev]) || 0; });
+        renderSalaryEditor();
+        window.showToast("已帶入上個月的金額，請再依本月調整");
+      });
+    })();
+
+    async function applySalaryEditor() {
+      if (!salDraft) return;
+      const { mIdx, items, vals, deleted } = salDraft;
+      for (const it of items) {
+        if (!it.hidden && !String(it.name || "").trim()) {
+          if (it.builtin) it.name = (DEFAULT_SALARY_ITEMS.find(d => d.id === it.id) || {}).name || "未命名項目";
+          else return window.showToast("有項目還沒填名稱，請輸入名稱或刪除該項目", true);
+        }
+      }
+      if (!globalData.salary) globalData.salary = {};
+      const s = globalData.salary;
+      const n = (globalData.assets?.months || []).length;
+      items.forEach(it => {
+        if (!Array.isArray(s[it.id])) s[it.id] = [];
+        while (s[it.id].length < n) s[it.id].push(0);
+        s[it.id][mIdx] = Number(vals[it.id]) || 0;
+      });
+      deleted.forEach(id => { s[id] = []; });
+      globalData.salaryItems = items.map(it => ({
+        id: it.id,
+        name: String(it.name || "").trim() || "未命名項目",
+        type: it.type,
+        hidden: !!it.hidden
+      }));
+      for (let i = 0; i < n; i++) syncSalaryTotals(i);
+      try { await saveOverviewCloud(); } catch (e) { return window.showToast("儲存失敗，請檢查網路後再試", true); }
+      document.getElementById("salary-modal").classList.add("hidden");
+      salDraft = null;
+      renderAll();
+      window.showToast("已更新薪資分配");
+    }
+
     async function saveOverviewCloud() {
       if (!currentUser) throw new Error("尚未取得登入階段，請確認網路與登入狀態");
       if (!globalData) throw new Error("找不到資產資料");
@@ -2058,6 +2340,7 @@
           const arr = globalData.salary[key];
           if (Array.isArray(arr) && arr.length === oldLen) arr.splice(idx, 0, 0);
         });
+        salaryTemplateFromPrevious(idx);
         if (!firstLabel) firstLabel = label;
         added++;
       });
@@ -2085,17 +2368,15 @@
       const nextName = prompt(`輸入新月份名稱（例如 ${defNext}）：`, defNext);
       if (!nextName || !nextName.trim()) return;
       const mName = nextName.trim();
+      let monthCreated = false;
       if (!globalData.assets.months.includes(mName)) {
+        monthCreated = true;
         const prevIdx = globalData.assets.months.length - 1;
         globalData.assets.months.push(mName);
         (globalData.assets.accounts || []).forEach(a => {
           a.values.push(prevIdx >= 0 ? (a.values[prevIdx] || 0) : 0);
         });
-        ["baseSalary", "pension", "overtime", "dailyExpense", "subscription", "mortgage", "luna", "investment", "investCost"].forEach(k => {
-          if (Array.isArray(globalData.salary?.[k]) && prevIdx >= 0) {
-            globalData.salary[k].push(globalData.salary[k][prevIdx] || 0);
-          }
-        });
+        salaryCarryToNewMonth(prevIdx, globalData.assets.months.length - 1);
       }
       await saveOverviewCloud();
       populateMonthsDropdown();
@@ -2103,7 +2384,12 @@
       updateMonthDisplay();
       await ensureCurrentSelectedMonthLoaded(false);
       renderAll();
-      window.showToast("已新增月份 " + mName);
+      if (monthCreated) {
+        window.showToast("已新增月份 " + mName + "，已帶入上月薪資當範本，請調整本月金額");
+        openSalaryEditor();
+      } else {
+        window.showToast("已新增月份 " + mName);
+      }
     });
 
     function buildAnchorDayOptionsHtml(selectedDay = 1, withPrefix = false) {
@@ -2237,16 +2523,7 @@
       }
 
       const s = globalData?.salary || {};
-      document.getElementById("txt-total-salary").textContent = Math.round(s.totalSalary?.[mIdx] || 0).toLocaleString();
-      document.getElementById("txt-base-salary").textContent = Math.round(s.baseSalary?.[mIdx] || 0).toLocaleString();
-      document.getElementById("txt-pension").textContent = "-" + Math.round(s.pension?.[mIdx] || 0).toLocaleString();
-      document.getElementById("txt-overtime").textContent = ((s.overtime?.[mIdx] || 0) >= 0 ? "+" : "") + Math.round(s.overtime?.[mIdx] || 0).toLocaleString();
-      document.getElementById("txt-daily-expense").textContent = Math.round(s.dailyExpense?.[mIdx] || 0).toLocaleString();
-      document.getElementById("txt-subscription").textContent = Math.round(s.subscription?.[mIdx] || 0).toLocaleString();
-      document.getElementById("txt-mortgage").textContent = Math.round(s.mortgage?.[mIdx] || 0).toLocaleString();
-      document.getElementById("txt-invest").textContent = Math.round(s.investment?.[mIdx] || 0).toLocaleString();
-      document.getElementById("txt-luna-deposit").textContent = Math.round(s.luna?.[mIdx] || 0).toLocaleString();
-      document.getElementById("txt-savings").textContent = Math.round(s.savings?.[mIdx] || 0).toLocaleString();
+      renderSalaryCard(mIdx);
 
       const allAccs = (globalData?.assets?.accounts || []).filter(a => !hiddenAccounts.includes(a.name));
       const petAcc = findPetFundAccount(allAccs);
@@ -2750,37 +3027,8 @@
       renderAll(); window.showToast("已更新月初快照餘額");
     });
 
-    document.getElementById("btn-edit-salary").addEventListener("click", () => {
-      const mIdx = parseInt(selectMonth.value || "0", 10);
-      const s = globalData?.salary || {};
-      document.getElementById("in-salary").value = s.baseSalary?.[mIdx] ?? 0;
-      document.getElementById("in-pension").value = s.pension?.[mIdx] ?? 0;
-      document.getElementById("in-overtime").value = s.overtime?.[mIdx] ?? 0;
-      document.getElementById("in-daily").value = s.dailyExpense?.[mIdx] ?? 0;
-      document.getElementById("in-sal-sub").value = s.subscription?.[mIdx] ?? 0;
-      document.getElementById("in-sal-mort").value = s.mortgage?.[mIdx] ?? 0;
-      document.getElementById("in-sal-inv").value = s.investment?.[mIdx] ?? 0;
-      document.getElementById("in-sal-luna").value = s.luna?.[mIdx] ?? 0;
-      document.getElementById("salary-modal").classList.remove("hidden");
-    });
-    document.getElementById("btn-apply-salary").addEventListener("click", async () => {
-      const mIdx = parseInt(selectMonth.value || "0", 10);
-      if (!globalData.salary) globalData.salary = {};
-      const s = globalData.salary;
-      ["baseSalary", "pension", "overtime", "dailyExpense", "subscription", "mortgage", "investment", "luna", "totalSalary", "savings"].forEach(k => { if (!Array.isArray(s[k])) s[k] = []; });
-      s.baseSalary[mIdx] = parseFloat(document.getElementById("in-salary").value) || 0;
-      s.pension[mIdx] = parseFloat(document.getElementById("in-pension").value) || 0;
-      s.overtime[mIdx] = parseFloat(document.getElementById("in-overtime").value) || 0;
-      s.dailyExpense[mIdx] = parseFloat(document.getElementById("in-daily").value) || 0;
-      s.subscription[mIdx] = parseFloat(document.getElementById("in-sal-sub").value) || 0;
-      s.mortgage[mIdx] = parseFloat(document.getElementById("in-sal-mort").value) || 0;
-      s.investment[mIdx] = parseFloat(document.getElementById("in-sal-inv").value) || 0;
-      s.luna[mIdx] = parseFloat(document.getElementById("in-sal-luna").value) || 0;
-      s.totalSalary[mIdx] = s.baseSalary[mIdx] + s.overtime[mIdx] - s.pension[mIdx];
-      s.savings[mIdx] = s.totalSalary[mIdx] - ((s.dailyExpense[mIdx] || 0) + (s.subscription[mIdx] || 0) + (s.mortgage[mIdx] || 0) + (s.investment[mIdx] || 0) + (s.luna[mIdx] || 0));
-      await saveOverviewCloud(); document.getElementById("salary-modal").classList.add("hidden");
-      renderAll(); window.showToast("已更新薪資分配");
-    });
+    document.getElementById("btn-edit-salary").addEventListener("click", openSalaryEditor);
+    document.getElementById("btn-apply-salary").addEventListener("click", applySalaryEditor);
 
     document.getElementById("btn-apply-pet").addEventListener("click", async () => {
       const mIdx = parseInt(selectMonth.value || "0", 10);
@@ -2789,6 +3037,7 @@
       if (!globalData.salary) globalData.salary = {};
       if (!globalData.salary.luna) globalData.salary.luna = [];
       globalData.salary.luna[mIdx] = parseFloat(document.getElementById("in-pet-deposit").value) || 0;
+      syncSalaryTotals(mIdx);
       await saveOverviewCloud(); renderAll(); window.showToast("已套用專用基金");
     });
     document.getElementById("btn-apply-mortgage").addEventListener("click", async () => {
@@ -2798,6 +3047,7 @@
       if (!globalData.salary) globalData.salary = {};
       if (!globalData.salary.mortgage) globalData.salary.mortgage = [];
       globalData.salary.mortgage[mIdx] = parseFloat(document.getElementById("in-mortgage-payment").value) || 0;
+      syncSalaryTotals(mIdx);
       await saveOverviewCloud(); renderAll(); window.showToast("已套用房貸專戶");
     });
 
