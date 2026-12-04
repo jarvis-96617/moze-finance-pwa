@@ -663,9 +663,12 @@
             <button id="btn-add-fund-account" type="button" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">+ 新增專戶</button>
           </div>
           <div id="pet-fund-card" class="glass-card p-3 space-y-2">
-            <div class="flex justify-between items-center">
-              <div><h3 class="text-base font-bold" id="txt-pet-fund-title">寵物專用基金</h3><p class="text-xs text-slate-400" id="txt-pet-fund-acc">專用基金帳戶</p></div>
-              <div class="text-xl font-bold text-pink-400" id="txt-luna-balance">NT$ 0</div>
+            <div class="flex justify-between items-start gap-2">
+              <div class="min-w-0"><h3 class="text-base font-bold truncate" id="txt-pet-fund-title">寵物專用基金</h3><p class="text-xs text-slate-400 truncate" id="txt-pet-fund-acc">專用基金帳戶</p></div>
+              <div class="flex items-center gap-2 shrink-0">
+                <div class="text-xl font-bold text-pink-400" id="txt-luna-balance">NT$ 0</div>
+                <button type="button" id="btn-del-pet-fund" class="hidden px-2.5 py-1 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-400 text-xs font-bold">刪除</button>
+              </div>
             </div>
             <div class="grid grid-cols-2 gap-2 text-xs pt-2 border-t">
               <div><span class="text-slate-400">本月存入</span><input type="number" inputmode="decimal" id="in-pet-deposit" class="w-full p-2 mt-1"></div>
@@ -675,9 +678,12 @@
           </div>
 
           <div id="mortgage-fund-card" class="glass-card p-3 space-y-2">
-            <div class="flex justify-between items-center">
-              <div><h3 class="text-base font-bold">房貸／固定扣款專戶</h3><p class="text-xs text-slate-400" id="txt-mortgage-acc">房貸專戶</p></div>
-              <div class="text-xl font-bold text-blue-400" id="txt-mortgage-balance">NT$ 0</div>
+            <div class="flex justify-between items-start gap-2">
+              <div class="min-w-0"><h3 class="text-base font-bold truncate">房貸／固定扣款專戶</h3><p class="text-xs text-slate-400 truncate" id="txt-mortgage-acc">房貸專戶</p></div>
+              <div class="flex items-center gap-2 shrink-0">
+                <div class="text-xl font-bold text-blue-400" id="txt-mortgage-balance">NT$ 0</div>
+                <button type="button" id="btn-del-mortgage-fund" class="hidden px-2.5 py-1 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-400 text-xs font-bold">刪除</button>
+              </div>
             </div>
             <div class="grid grid-cols-2 gap-2 text-xs pt-2 border-t">
               <div><span class="text-slate-400">本月應繳</span><input type="number" inputmode="decimal" id="in-mortgage-payment" class="w-full p-2 mt-1"></div>
@@ -1961,7 +1967,8 @@
     }
 
     async function saveOverviewCloud() {
-      if (!currentUser || !globalData) return;
+      if (!currentUser) throw new Error("尚未取得登入階段，請確認網路與登入狀態");
+      if (!globalData) throw new Error("找不到資產資料");
       await setDoc(doc(db, "users", currentUser.uid, "overview", "latest"), globalData, { merge: true });
     }
 
@@ -2173,7 +2180,7 @@
       document.getElementById("txt-luna-deposit").textContent = Math.round(s.luna?.[mIdx] || 0).toLocaleString();
       document.getElementById("txt-savings").textContent = Math.round(s.savings?.[mIdx] || 0).toLocaleString();
 
-      const allAccs = globalData?.assets?.accounts || [];
+      const allAccs = (globalData?.assets?.accounts || []).filter(a => !hiddenAccounts.includes(a.name));
       const petAcc = findPetFundAccount(allAccs);
       const mortAcc = findMortgageAccount(allAccs);
       document.getElementById("txt-pet-fund-title").textContent = petAcc ? petAcc.name : "寵物／專用基金";
@@ -2185,6 +2192,18 @@
       document.getElementById("in-pet-balance").value = Math.round(Number(petAcc?.values?.[mIdx] || 0));
       document.getElementById("in-mortgage-payment").value = s.mortgage?.[mIdx] ?? 0;
       document.getElementById("in-mortgage-balance").value = Math.round(Number(mortAcc?.values?.[mIdx] || 0));
+
+      const petDelBtn = document.getElementById("btn-del-pet-fund");
+      if (petDelBtn) {
+        petDelBtn.classList.toggle("hidden", !petAcc);
+        petDelBtn.dataset.accName = petAcc ? petAcc.name : "";
+      }
+      const mortDelBtn = document.getElementById("btn-del-mortgage-fund");
+      if (mortDelBtn) {
+        mortDelBtn.classList.toggle("hidden", !mortAcc);
+        mortDelBtn.dataset.accName = mortAcc ? mortAcc.name : "";
+      }
+
       renderCustomFunds();
 
       if (window.lucide) lucide.createIcons();
@@ -2453,59 +2472,121 @@
     document.getElementById("btn-add-account-modal").addEventListener("click", () => document.getElementById("add-account-modal").classList.remove("hidden"));
     document.getElementById("btn-confirm-add-account").addEventListener("click", async () => {
       const cat = document.getElementById("new-acc-cat").value;
-      const name = document.getElementById("new-acc-name").value.trim();
-      const val = parseFloat(document.getElementById("new-acc-val").value) || 0;
-      if (!name) return window.showToast("請輸入帳戶名稱", true);
-      if ((globalData.assets.accounts || []).some(a => a.name === name)) return window.showToast("已有同名帳戶，請換一個名稱", true);
-      const len = (globalData.assets.months || []).length || 1;
-      const vals = Array(len).fill(0); vals[len - 1] = val;
-      globalData.assets.accounts.push({ category: cat, name, values: vals });
-      await saveOverviewCloud(); document.getElementById("add-account-modal").classList.add("hidden");
-      document.getElementById("new-acc-name").value = ""; renderAll(); window.showToast("已新增帳戶");
+      const nameInp = document.getElementById("new-acc-name");
+      const name = nameInp.value.trim();
+      const rawVal = parseFloat(document.getElementById("new-acc-val").value);
+      const val = isNaN(rawVal) ? 0 : rawVal;
+      if (!name) {
+        nameInp.focus();
+        return window.showToast("請輸入帳戶名稱", true);
+      }
+      if (!currentUser) {
+        return window.showToast("目前處於離線或未登入狀態，請連網登入後再新增帳戶", true);
+      }
+      if (!globalData?.assets) {
+        globalData = { assets: { months: [getCurrentRocMonthLabel()], accounts: [] }, salary: {} };
+      }
+      if (!Array.isArray(globalData.assets.accounts)) {
+        globalData.assets.accounts = [];
+      }
+      const normName = name.toLowerCase();
+      if (globalData.assets.accounts.some(a => String(a.name || "").trim().toLowerCase() === normName)) {
+        nameInp.focus();
+        return window.showToast(`已有同名帳戶「${name}」，請換一個名稱`, true);
+      }
+      const btn = document.getElementById("btn-confirm-add-account");
+      btn.disabled = true;
+      try {
+        const len = (globalData.assets.months || []).length || 1;
+        const vals = Array(len).fill(0); vals[len - 1] = val;
+        globalData.assets.accounts.push({ category: cat, name, values: vals });
+        await saveOverviewCloud();
+        document.getElementById("add-account-modal").classList.add("hidden");
+        nameInp.value = "";
+        document.getElementById("new-acc-val").value = "0";
+        renderAll();
+        window.showToast(`已新增${cat}帳戶「${name}」`);
+      } catch (err) {
+        window.showToast("新增帳戶失敗：" + ((err && err.message) || "請檢查網路或權限"), true);
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     function openAddAccount(cat) {
       const sel = document.getElementById("new-acc-cat");
       if (sel && cat) sel.value = cat;
       document.getElementById("add-account-modal").classList.remove("hidden");
+      setTimeout(() => document.getElementById("new-acc-name")?.focus(), 50);
     }
     document.getElementById("btn-add-card-account")?.addEventListener("click", () => openAddAccount("信用卡"));
     document.getElementById("btn-add-fund-account")?.addEventListener("click", () => openAddAccount("專戶"));
 
     async function deleteAccountByName(name) {
-      if (!globalData?.assets?.accounts) return false;
+      if (!name) return false;
+      if (!currentUser) {
+        window.showToast("目前處於離線或未登入狀態，無法刪除雲端帳戶", true);
+        return false;
+      }
+      if (!Array.isArray(globalData?.assets?.accounts)) {
+        window.showToast("找不到可刪除的帳戶資料", true);
+        return false;
+      }
       const list = globalData.assets.accounts;
       const idx = list.findIndex(a => a.name === name);
-      if (idx < 0) return false;
+      if (idx < 0) {
+        window.showToast(`找不到帳戶「${name}」，可能已被移除`, true);
+        return false;
+      }
       const used = [...(personalTx || []), ...(sharedTx || [])].filter(t => t.account === name || t.toAccount === name).length;
       const msg = `確定刪除帳戶「${name}」？` + (used ? `\n已有 ${used} 筆記帳使用此帳戶，記帳紀錄會保留，但餘額不再計入此帳戶。` : "");
       if (!confirm(msg)) return false;
       const removed = JSON.parse(JSON.stringify(list[idx]));
       list.splice(idx, 1);
-      await saveOverviewCloud();
-      renderAll();
-      window.showToast(`已刪除帳戶「${name}」`, false, async () => {
-        if (!Array.isArray(globalData?.assets?.accounts)) globalData.assets.accounts = [];
-        const curList = globalData.assets.accounts;
-        if (!curList.some(a => a.name === removed.name)) {
-          curList.splice(Math.min(idx, curList.length), 0, removed);
-        }
+      try {
         await saveOverviewCloud();
-        if (!document.getElementById("accounts-modal")?.classList.contains("hidden")) {
-          buildAccountsEditor();
-        }
         renderAll();
-        window.showToast(`已復原帳戶「${removed.name}」`);
-      });
-      return true;
+        window.showToast(`已刪除帳戶「${name}」`, false, async () => {
+          try {
+            if (!Array.isArray(globalData?.assets?.accounts)) globalData.assets.accounts = [];
+            const curList = globalData.assets.accounts;
+            if (!curList.some(a => a.name === removed.name)) {
+              curList.splice(Math.min(idx, curList.length), 0, removed);
+            }
+            await saveOverviewCloud();
+            if (!document.getElementById("accounts-modal")?.classList.contains("hidden")) {
+              buildAccountsEditor();
+            }
+            renderAll();
+            window.showToast(`已復原帳戶「${removed.name}」`);
+          } catch (rErr) {
+            window.showToast("復原失敗：" + ((rErr && rErr.message) || "請稍後再試"), true);
+          }
+        });
+        return true;
+      } catch (err) {
+        list.splice(Math.min(idx, list.length), 0, removed);
+        renderAll();
+        window.showToast("刪除帳戶失敗：" + ((err && err.message) || "請檢查網路或權限"), true);
+        return false;
+      }
     }
+
+    document.getElementById("btn-del-pet-fund")?.addEventListener("click", async (e) => {
+      const n = e.currentTarget.dataset.accName;
+      if (n) await deleteAccountByName(n);
+    });
+    document.getElementById("btn-del-mortgage-fund")?.addEventListener("click", async (e) => {
+      const n = e.currentTarget.dataset.accName;
+      if (n) await deleteAccountByName(n);
+    });
 
     function buildAccountsEditor() {
       const mIdx = parseInt(selectMonth.value || "0", 10);
       const box = document.getElementById("modal-accounts-inputs"); box.innerHTML = "";
       (globalData?.assets?.accounts || []).forEach(acc => {
         if (hiddenAccounts.includes(acc.name) || ["股票代號", "股票名", "現值"].includes(acc.name) || acc.name.includes(".TW")) return;
-        box.innerHTML += `<div class="flex justify-between items-center gap-2"><label class="truncate flex-1">${window.esc(acc.name)}</label><input type="number" inputmode="decimal" step="any" data-acc="${window.esc(acc.name)}" value="${acc.values?.[mIdx] ?? 0}" class="acc-edit-inp w-28 p-1.5 text-right"><button type="button" data-delacc="${window.esc(acc.name)}" class="del-acc shrink-0 text-rose-400 font-bold px-1.5 py-1">刪除</button></div>`;
+        box.innerHTML += `<div class="flex justify-between items-center gap-2 py-0.5"><label class="truncate flex-1 font-medium">${window.esc(acc.name)}</label><input type="number" inputmode="decimal" step="any" data-acc="${window.esc(acc.name)}" value="${acc.values?.[mIdx] ?? 0}" class="acc-edit-inp w-24 p-1.5 text-right"><button type="button" data-delacc="${window.esc(acc.name)}" class="del-acc shrink-0 px-2.5 py-1 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-400 font-bold">刪除</button></div>`;
       });
       if (!box.innerHTML) box.innerHTML = `<div class="text-slate-400 text-center py-3">尚未建立任何帳戶</div>`;
     }
@@ -2523,17 +2604,24 @@
     function renderCustomFunds() {
       const box = document.getElementById("custom-fund-list"); if (!box) return;
       const mIdx = parseInt(selectMonth.value || "0", 10);
-      const funds = (globalData?.assets?.accounts || []).filter(a => a.category === "專戶" && !hiddenAccounts.includes(a.name));
+      const mainPet = findPetFundAccount((globalData?.assets?.accounts || []).filter(a => !hiddenAccounts.includes(a.name)));
+      const mainMort = findMortgageAccount((globalData?.assets?.accounts || []).filter(a => !hiddenAccounts.includes(a.name)));
+      const funds = (globalData?.assets?.accounts || []).filter(a =>
+        a.category === "專戶" &&
+        !hiddenAccounts.includes(a.name) &&
+        a.name !== mainPet?.name &&
+        a.name !== mainMort?.name
+      );
       box.innerHTML = funds.map(a => `
         <div class="glass-card p-3 space-y-2">
-          <div class="flex justify-between items-center">
-            <div class="text-base font-bold">${window.esc(a.name)}</div>
-            <div class="text-xl font-bold text-teal-400">NT$ ${Math.round(Number(a.values?.[mIdx] || 0)).toLocaleString()}</div>
+          <div class="flex justify-between items-center gap-2">
+            <div class="text-base font-bold truncate">${window.esc(a.name)}</div>
+            <div class="text-xl font-bold text-teal-400 shrink-0">NT$ ${Math.round(Number(a.values?.[mIdx] || 0)).toLocaleString()}</div>
           </div>
           <div class="flex items-end gap-2 text-xs pt-2 border-t">
             <div class="flex-1 min-w-0"><span class="text-slate-400">本月結餘</span><input type="number" inputmode="decimal" step="any" data-fund="${window.esc(a.name)}" value="${Math.round(Number(a.values?.[mIdx] || 0))}" class="fund-inp w-full p-2 mt-1"></div>
             <button type="button" data-fund-save="${window.esc(a.name)}" class="fund-save px-3 py-2 rounded-xl btn-primary font-semibold shrink-0">套用</button>
-            <button type="button" data-fund-del="${window.esc(a.name)}" class="fund-del px-2 py-2 text-rose-400 font-bold shrink-0">刪除</button>
+            <button type="button" data-fund-del="${window.esc(a.name)}" class="fund-del px-2.5 py-2 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-400 font-bold shrink-0">刪除</button>
           </div>
         </div>`).join("");
     }
@@ -2932,7 +3020,7 @@
     })();
   </script>
 
-  <script type="module" src="./stage3-addons.js?v=17"></script>
-  <script type="module" src="./quick-entry.js?v=17"></script>
+  <script type="module" src="./stage3-addons.js?v=18"></script>
+  <script type="module" src="./quick-entry.js?v=18"></script>
 </body>
 </html>
