@@ -1094,17 +1094,27 @@ function matchInvoices(invoices, txList) {
     if (t) { used.add(t.id); matched.push({ inv, tx: t, how: "已綁定發票" }); } else rest.push(inv);
   });
   rest.sort((a, b) => a.date.localeCompare(b.date)).forEach(inv => {
-    let best = null, bestDiff = 99;
-    cand.forEach(t => {
-      if (used.has(t.id) || t.invoiceNo) return;
-      if (Math.abs(Math.abs(Number(t.amount || 0)) - inv.amount) > 0.5) return;
-      const d = dayDiff(String(t.date).replace(/\//g, "-"), inv.date);
-      if (d <= 1 && d < bestDiff) { best = t; bestDiff = d; }
-    });
-    if (best) { used.add(best.id); matched.push({ inv, tx: best, how: bestDiff === 0 ? "金額＋日期相符" : "金額相符、日期差 1 天" }); }
+    const best = cand.find(t => !used.has(t.id) && !t.invoiceNo
+      && Math.abs(Math.abs(Number(t.amount || 0)) - inv.amount) <= 0.5
+      && dayDiff(String(t.date).replace(/\//g, "-"), inv.date) === 0);
+    if (best) { used.add(best.id); matched.push({ inv, tx: best, how: "金額＋日期相符" }); }
     else unmatched.push(inv);
   });
   return { matched, unmatched };
+}
+
+// 先比日期，再比金額：同一天的記帳優先；前後 1 天但金額相同的也列入
+function findInvoiceCandidates(inv, txList, usedIds) {
+  const out = [];
+  txList.forEach(t => {
+    if ((t.type !== "支出" && t.type !== "應付款項") || t.invoiceNo || usedIds.has(t.id)) return;
+    const d = dayDiff(String(t.date).replace(/\//g, "-"), inv.date);
+    const amt = Math.abs(Number(t.amount || 0));
+    const sameAmt = Math.abs(amt - inv.amount) <= 0.5;
+    if (d === 0) out.push({ tx: t, rank: sameAmt ? 0 : 1 + Math.min(Math.abs(amt - inv.amount) / Math.max(inv.amount, 1), 9) });
+    else if (d <= 1 && sameAmt) out.push({ tx: t, rank: 20 });
+  });
+  return out.sort((a, b) => a.rank - b.rank).slice(0, 5).map(x => x.tx);
 }
 
 function openInvoiceModal() {
@@ -1138,6 +1148,21 @@ function openInvoiceModal() {
     const list = isShared ? state.sharedTx : state.personalTx;
     const { matched, unmatched } = matchInvoices(invoices, list || []);
     const e = window.esc, fmt = (n) => Math.round(n).toLocaleString();
+    const usedIds = new Set(matched.map(x => x.tx.id));
+    unmatched.forEach(inv => { inv.cands = findInvoiceCandidates(inv, list || [], usedIds); });
+    const noCand = unmatched.filter(inv => !inv.cands.length);
+
+    const bindCandidate = async (inv, tx) => {
+      const uid = auth.currentUser?.uid;
+      if (!uid || !inv?.no || !tx?.id) return window.showToast(inv?.no ? "尚未登入" : "這筆發票沒有號碼，無法綁定", true);
+      try {
+        const ref = isShared ? doc(db, "sharedBooks", state.activeBookId, "transactions", tx.id) : doc(db, "users", uid, "transactions", tx.id);
+        await updateDoc(ref, { invoiceNo: inv.no });
+        tx.invoiceNo = inv.no;
+        window.showToast(`已綁定發票 ${inv.no}`);
+        runComparison();
+      } catch (err) { window.showToast("綁定失敗，請稍後再試", true); }
+    };
 
     const bindSingleInvoice = async (item) => {
       if (!item?.inv?.no || !item?.tx?.id) return;
@@ -1162,17 +1187,22 @@ function openInvoiceModal() {
     bulkAccs.sort((a, b) => (a.category === "現金" ? 0 : 1) - (b.category === "現金" ? 0 : 1));
 
     resEl.innerHTML = `
+      <div class="text-slate-400">解析到 ${invoices.length} 張發票，合計 NT$ ${fmt(invoices.reduce((s, x) => s + x.amount, 0))}</div>
       <div class="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-1.5">
         <div class="font-bold text-rose-400">有發票、沒記帳（${unmatched.length}）</div>
         ${unmatched.length ? `<div class="flex items-center gap-2 pb-1.5 border-b">
           <span class="text-slate-400 shrink-0">補記到</span>
           <select id="inv-bulk-acc" class="p-1 text-xs font-semibold min-w-0 flex-1">${bulkAccs.map(a => `<option value="${e(a.name)}">${e(a.name)}</option>`).join("")}</select>
-          <button id="inv-bulk-add" class="shrink-0 px-2.5 py-1 rounded-lg btn-primary font-bold">全部補記</button>
+          ${noCand.length ? `<button id="inv-bulk-add" class="shrink-0 px-2.5 py-1 rounded-lg btn-primary font-bold">漏記的全部新增（${noCand.length}）</button>` : `<span class="text-slate-500 shrink-0">請逐筆選擇</span>`}
         </div>` : ""}
         ${unmatched.map((inv, i) => `
-          <div class="flex items-center justify-between gap-2 py-1 border-b last:border-0">
-            <div class="min-w-0"><div class="font-semibold truncate">${e(inv.store || "（無店家）")} · NT$ ${fmt(inv.amount)}</div><div class="text-slate-400">${e(inv.date)} ${e(inv.no)}</div></div>
-            <button data-fill="${i}" class="shrink-0 px-2.5 py-1 rounded-lg btn-primary font-bold">補記</button>
+          <div class="py-1.5 border-b last:border-0 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0"><div class="font-semibold truncate">${e(inv.store || "（無店家）")} · NT$ ${fmt(inv.amount)}</div><div class="text-slate-400">${e(inv.date)}${inv.time ? " " + e(inv.time) : ""} ${e(inv.no)}</div></div>
+              <button data-fill="${i}" class="shrink-0 px-2.5 py-1 rounded-lg btn-primary font-bold">新增</button>
+            </div>
+            ${inv.cands.length ? `<div class="pl-2 space-y-1"><div class="text-slate-400">可能是你已記的這筆（點選即綁定）：</div>${inv.cands.map((tx, j) => `
+              <button data-cand="${i}:${j}" class="w-full text-left px-2 py-1 rounded-lg btn-secondary flex items-center justify-between gap-2"><span class="truncate">${e(tx.name || tx.subCat || tx.mainCat || "")} · ${e(String(tx.date))}</span><span class="shrink-0 font-bold ${Math.abs(Math.abs(Number(tx.amount || 0)) - inv.amount) <= 0.5 ? "text-emerald-400" : ""}">NT$ ${fmt(Math.abs(Number(tx.amount || 0)))}</span></button>`).join("")}</div>` : `<div class="pl-2 text-slate-500">找不到可能對應的記帳，應該是漏記</div>`}
           </div>`).join("") || `<div class="text-emerald-400">全部發票都有對應的記帳 🎉</div>`}
       </div>
       <div class="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-1.5">
@@ -1207,11 +1237,11 @@ function openInvoiceModal() {
       if (!uid) return window.showToast("尚未登入，無法補記", true);
       const acc = resEl.querySelector("#inv-bulk-acc")?.value;
       if (!acc) return window.showToast("請先建立一個帳戶再補記", true);
-      const total = unmatched.reduce((s, x) => s + x.amount, 0);
-      if (!confirm(`將 ${unmatched.length} 筆發票（合計 NT$ ${fmt(total)}）補記為「支出」，帳戶：${acc}。\n分類會依店家自動判斷，補記後可逐筆修改。確定嗎？`)) return;
+      const total = noCand.reduce((s, x) => s + x.amount, 0);
+      if (!confirm(`將 ${noCand.length} 筆發票（合計 NT$ ${fmt(total)}）補記為「支出」，帳戶：${acc}。\n分類會依店家自動判斷，補記後可逐筆修改。確定嗎？`)) return;
       bulkBtn.disabled = true;
       let ok = 0, fail = 0;
-      for (const inv of unmatched.slice()) {
+      for (const inv of noCand.slice()) {
         try {
           const timeStr = inv.time || "12:00";
           const ts = Date.parse(`${inv.date.replace(/-/g, "/")} ${timeStr}`);
@@ -1233,6 +1263,13 @@ function openInvoiceModal() {
       window.showToast(fail ? `已補記 ${ok} 筆，${fail} 筆失敗` : `已補記 ${ok} 筆`, !!fail);
       runComparison();
     };
+
+    resEl.querySelectorAll("[data-cand]").forEach(btn => {
+      btn.onclick = () => {
+        const [i, j] = btn.dataset.cand.split(":").map(n => parseInt(n, 10));
+        bindCandidate(unmatched[i], unmatched[i].cands[j]);
+      };
+    });
 
     resEl.querySelectorAll("[data-bind-one]").forEach(btn => {
       btn.onclick = () => bindSingleInvoice(matched[parseInt(btn.dataset.bindOne, 10)]);
