@@ -686,10 +686,16 @@ function bindCsvEvents() {
         await setDoc(doc(db, "users", uid, "overview", "latest"), state.globalData, { merge: true });
       }
 
-      await setCsvProgress(100, `匯入完成：新增 ${addedCount} 筆，略過重複 ${skippedCount} 筆`);
+      let monthsAdded = 0;
+      try {
+        await setCsvProgress(97, "正在依明細日期補齊月份清單...");
+        monthsAdded = (await window.__FINANCE_APP__?.syncMonthsWithTransactions?.()) || 0;
+      } catch (monthErr) { console.warn("補齊月份失敗", monthErr); }
+      const monthMsg = monthsAdded ? `，並補上 ${monthsAdded} 個月份` : "";
+      await setCsvProgress(100, `匯入完成：新增 ${addedCount} 筆，略過重複 ${skippedCount} 筆${monthMsg}`);
       window.__FINANCE_APP__.refreshView();
       setTimeout(() => document.getElementById("csv-modal").classList.add("hidden"), 600);
-      window.showToast(`匯入完成：新增 ${addedCount} 筆，略過重複 ${skippedCount} 筆`);
+      window.showToast(`匯入完成：新增 ${addedCount} 筆，略過重複 ${skippedCount} 筆${monthMsg}`);
     } catch (err) {
       await setCsvProgress(0, "匯入發生錯誤：" + (err?.message || err));
       window.showToast("匯入失敗：" + (err?.message || "請檢查網路或額度後再試"), true);

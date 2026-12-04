@@ -727,6 +727,10 @@
             <span class="flex items-center gap-2.5"><i data-lucide="history" class="w-4 h-4 text-blue-400"></i> 補齊過去月份（手動輸入資產）</span>
             <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
           </button>
+          <button id="btn-sync-months" class="w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
+            <span class="flex items-center gap-2.5"><i data-lucide="calendar-plus" class="w-4 h-4 text-blue-400"></i> 依明細自動補齊月份</span>
+            <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
+          </button>
           <button id="btn-sync-sheet" class="hidden w-full p-2.5 rounded-xl btn-secondary flex items-center justify-between font-semibold">
             <span class="flex items-center gap-2.5"><i data-lucide="cloud-upload" class="w-4 h-4 text-cyan-400"></i> 同步明細至個人 Google Sheet</span>
             <i data-lucide="chevron-right" class="w-4 h-4 opacity-60"></i>
@@ -1402,6 +1406,7 @@
         return true;
       },
       refreshView: () => { renderAll(); },
+      syncMonthsWithTransactions: () => syncMonthsWithTransactions(),
       deleteAccount: (name) => deleteAccountByName(name),
       savePresetsCloud: async (newList) => {
         presetCombos = newList;
@@ -2268,6 +2273,58 @@
       window.showToast("已更新薪資分配");
     }
 
+    /* ---------- 依明細日期自動補齊月份清單 ---------- */
+    // 掃描已載入的明細，把「有資料但月份清單沒有」的月份補進 assets.months（只補到本月，不補未來月份）
+    async function syncMonthsWithTransactions() {
+      const months = globalData?.assets?.months;
+      if (!Array.isArray(months) || !months.length) return 0;
+      const toKey = (label) => {
+        const p = String(label).split("/");
+        let y = parseInt(p[0], 10); const m = parseInt(p[1], 10);
+        if (isNaN(y) || isNaN(m) || m < 1 || m > 12) return null;
+        if (y < 1911) y += 1911;
+        return y * 100 + m;
+      };
+      const useRoc = parseInt(String(months[0]).split("/")[0], 10) < 1911;
+      const now = new Date();
+      const nowKey = now.getFullYear() * 100 + (now.getMonth() + 1);
+      const keys = new Set();
+      const scan = (list) => (list || []).forEach(t => {
+        const m = /^(\d{4})[-\/](\d{1,2})/.exec(String(t?.date || ""));
+        if (!m) return;
+        const y = parseInt(m[1], 10), mo = parseInt(m[2], 10);
+        if (mo < 1 || mo > 12 || y < 1990) return;
+        const k = y * 100 + mo;
+        if (k <= nowKey) keys.add(k);
+      });
+      scan(personalTx); scan(sharedTx);
+      const selLabel = selectMonth.options[selectMonth.selectedIndex]?.text || "";
+      const missing = Array.from(keys).filter(k => !months.some(x => toKey(x) === k)).sort((a, b) => a - b);
+      if (!missing.length) return 0;
+      if (missing.length > 240) throw new Error("需補的月份超過 240 個，請確認明細日期是否正確");
+      if (!globalData.salary) globalData.salary = {};
+      missing.forEach(k => {
+        const y = Math.floor(k / 100), mo = k % 100;
+        const label = `${useRoc ? y - 1911 : y}/${String(mo).padStart(2, "0")}`;
+        let idx = months.findIndex(x => (toKey(x) ?? 0) > k);
+        if (idx < 0) idx = months.length;
+        const oldLen = months.length;
+        months.splice(idx, 0, label);
+        (globalData.assets.accounts || []).forEach(a => { if (Array.isArray(a.values) && a.values.length === oldLen) a.values.splice(idx, 0, 0); });
+        Object.keys(globalData.salary).forEach(key => {
+          const arr = globalData.salary[key];
+          if (Array.isArray(arr) && arr.length === oldLen) arr.splice(idx, 0, 0);
+        });
+        salaryTemplateFromPrevious(idx);
+      });
+      await saveOverviewCloud();
+      populateMonthsDropdown();
+      const keepIdx = months.indexOf(selLabel);
+      if (keepIdx >= 0) selectMonth.value = String(keepIdx);
+      updateMonthDisplay();
+      return missing.length;
+    }
+
     async function saveOverviewCloud() {
       if (!currentUser) throw new Error("尚未取得登入階段，請確認網路與登入狀態");
       if (!globalData) throw new Error("找不到資產資料");
@@ -2305,6 +2362,24 @@
         ? "個人帳本"
         : (sharedBooks.find(x => x.id === activeBookId)?.title || "共同帳本");
     }
+
+    document.getElementById("btn-sync-months")?.addEventListener("click", async () => {
+      if (!currentUser) return window.showToast("請連網並登入後再補齊月份", true);
+      const btn = document.getElementById("btn-sync-months");
+      btn.disabled = true;
+      try {
+        window.showToast("正在讀取全部明細並比對月份...");
+        await window.__FINANCE_APP__.ensureAllTxLoaded(false);
+        const n = await syncMonthsWithTransactions();
+        await ensureCurrentSelectedMonthLoaded(false);
+        renderAll();
+        window.showToast(n ? `已補上 ${n} 個有明細的月份` : "月份清單已涵蓋所有明細，不需要補齊");
+      } catch (e) {
+        window.showToast("補齊失敗：" + (e?.message || "請檢查網路後再試"), true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
 
     document.getElementById("btn-backfill-month")?.addEventListener("click", async () => {
       if (!currentUser) return window.showToast("請連網並登入後再補齊月份", true);
@@ -3368,7 +3443,7 @@
     })();
   </script>
 
-  <script type="module" src="./stage3-addons.js?v=22"></script>
+  <script type="module" src="./stage3-addons.js?v=23"></script>
   <script type="module" src="./quick-entry.js?v=20"></script>
 </body>
 </html>
