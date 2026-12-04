@@ -1386,6 +1386,7 @@
         return true;
       },
       refreshView: () => { renderAll(); },
+      deleteAccount: (name) => deleteAccountByName(name),
       savePresetsCloud: async (newList) => {
         presetCombos = newList;
         await savePreferences();
@@ -3020,7 +3021,7 @@
     })();
   </script>
 
-  <script type="module" src="./stage3-addons.js?v=18"></script>
-  <script type="module" src="./quick-entry.js?v=18"></script>
+  <script type="module" src="./stage3-addons.js?v=19"></script>
+  <script type="module" src="./quick-entry.js?v=19"></script>
 </body>
 </html>

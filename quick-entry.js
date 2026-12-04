@@ -1,7 +1,7 @@
 import { getApps } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-auth.js";
 import {
-  getFirestore, doc, collection, addDoc, updateDoc, deleteDoc
+  getFirestore, doc, setDoc, collection, addDoc, updateDoc, deleteDoc
 } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-firestore.js";
 
 const app = getApps()[0];
@@ -506,6 +506,40 @@ function updateModeButtons() {
   }
 }
 
+async function handleDeleteCreditCardAccount(cardName) {
+  if (!cardName) return;
+  if (window.__FINANCE_APP__?.deleteAccount) {
+    await window.__FINANCE_APP__.deleteAccount(cardName);
+    return;
+  }
+  const state = window.__FINANCE_APP__?.getState?.();
+  const list = state?.globalData?.assets?.accounts;
+  const uid = auth.currentUser?.uid;
+  if (!uid || !Array.isArray(list)) {
+    window.showToast("目前無法刪除帳戶，請確認網路與登入狀態", true);
+    return;
+  }
+  const idx = list.findIndex(a => a.name === cardName);
+  if (idx < 0) return;
+  if (!confirm(`確定刪除信用卡帳戶「${cardName}」？`)) return;
+  const removed = JSON.parse(JSON.stringify(list[idx]));
+  list.splice(idx, 1);
+  try {
+    await setDoc(doc(db, "users", uid, "overview", "latest"), state.globalData, { merge: true });
+    window.__FINANCE_APP__?.refreshView?.();
+    window.showToast(`已刪除帳戶「${cardName}」`, false, async () => {
+      if (!list.some(a => a.name === removed.name)) list.splice(Math.min(idx, list.length), 0, removed);
+      await setDoc(doc(db, "users", uid, "overview", "latest"), state.globalData, { merge: true });
+      window.__FINANCE_APP__?.refreshView?.();
+      window.showToast(`已復原帳戶「${removed.name}」`);
+    });
+  } catch (err) {
+    list.splice(Math.min(idx, list.length), 0, removed);
+    window.__FINANCE_APP__?.refreshView?.();
+    window.showToast("刪除失敗：" + ((err && err.message) || "請檢查網路或權限"), true);
+  }
+}
+
 function patchLedgerAndBalances() {
   const state = window.__FINANCE_APP__?.getState?.();
   const selMonth = document.getElementById("select-month");
@@ -762,7 +796,13 @@ function patchLedgerAndBalances() {
         const need = Math.max(0, cDue - bBal);
         return `
           <div class="p-2.5 rounded-xl border ${need > 0 ? "bg-rose-500/10 border-rose-500/30" : "bg-slate-800/40"} text-xs space-y-1.5">
-            <div class="flex justify-between font-bold text-sm"><span>${esc(c.name)}</span><span class="${need > 0 ? "text-rose-400" : "text-emerald-400"}">${need > 0 ? "需補 NT$ " + Math.round(need).toLocaleString() : "餘額充足"}</span></div>
+            <div class="flex justify-between items-center gap-2 font-bold text-sm">
+              <span class="truncate">${esc(c.name)}</span>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="${need > 0 ? "text-rose-400" : "text-emerald-400"}">${need > 0 ? "需補 NT$ " + Math.round(need).toLocaleString() : "餘額充足"}</span>
+                <button type="button" data-del-card="${esc(c.name)}" class="del-card-acc px-2 py-0.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-400 text-xs font-bold">刪除</button>
+              </div>
+            </div>
             <div class="flex items-center justify-between gap-2 text-slate-400">
               <div class="flex items-center gap-1 min-w-0">
                 <span class="shrink-0">扣款戶：</span>
@@ -781,6 +821,10 @@ function patchLedgerAndBalances() {
           try { localStorage.setItem(CARD_BANK_MAP_KEY, JSON.stringify(savedMap)); } catch (e) {}
           patchLedgerAndBalances();
         });
+      });
+
+      gapEl.querySelectorAll(".del-card-acc").forEach(btn => {
+        btn.addEventListener("click", () => handleDeleteCreditCardAccount(btn.dataset.delCard));
       });
     }
   }
