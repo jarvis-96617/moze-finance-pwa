@@ -167,135 +167,6 @@ const LAST_CAT_ACC_KEY = "mozeLastCatAccV1";
 const RECENT_CATS_KEY = "mozeRecentCatsV1";
 const CARD_BANK_MAP_KEY = "financeCardBankMapV1";
 
-/* ===== 信用卡：截止日 / 繳款日 / 繳款帳戶 / 提醒 ===== */
-const CARD_REMIND_OPTS = [[0, "當天"], [1, "前 1 天"], [3, "前 3 天"], [7, "前 7 天"]];
-function cardClampDay(y, m, d) { return Math.min(d, new Date(y, m + 1, 0).getDate()); }
-function cardNextOccurrence(day) {
-  const base = new Date(); base.setHours(0, 0, 0, 0);
-  let y = base.getFullYear(), m = base.getMonth();
-  for (let k = 0; k < 2; k++) {
-    const d = new Date(y, m, cardClampDay(y, m, day));
-    if (d >= base) return d;
-    m++; if (m > 11) { m = 0; y++; }
-  }
-  return new Date(y, m, cardClampDay(y, m, day));
-}
-function cardDaysUntil(d) { const b = new Date(); b.setHours(0, 0, 0, 0); return Math.round((d - b) / 86400000); }
-function cardPayAccountOf(c, banks, savedMap) {
-  const pick = (n) => n && banks.find(b => b.name === n) ? n : "";
-  return pick(c.card?.payAccount) || pick(savedMap?.[c.name]) || (banks[0] ? banks[0].name : "");
-}
-function renderCardDueBanner(cards, liveMap, banks, savedMap) {
-  let el = document.getElementById("card-due-banner");
-  const items = [];
-  cards.forEach(c => {
-    const cfg = c.card || {};
-    if (!cfg.dueDay) return;
-    const reminds = Array.isArray(cfg.remindDays) && cfg.remindDays.length ? cfg.remindDays : [3];
-    const d = cardNextOccurrence(cfg.dueDay), left = cardDaysUntil(d);
-    if (left > Math.max(...reminds)) return;
-    const bank = cardPayAccountOf(c, banks, savedMap);
-    const due = Math.abs(Number(liveMap[c.name] || 0));
-    const need = Math.max(0, due - Number(liveMap[bank] || 0));
-    items.push(`<div>💳 <b>${esc(c.name)}</b> ${left === 0 ? "今天" : left + " 天後"}（${d.getMonth() + 1}/${d.getDate()}）繳款・應繳 $${Math.round(due).toLocaleString()}${bank ? `・扣款戶 ${esc(bank)}` : ""}${need > 0 ? `<span class="text-rose-400 font-bold">・還差 $${Math.round(need).toLocaleString()}</span>` : ""}</div>`);
-  });
-  if (!items.length) { el?.remove(); return; }
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "card-due-banner";
-    el.className = "glass-card p-3 space-y-1 border border-amber-500/30 bg-amber-500/10 text-xs";
-    document.getElementById("tab-ledger")?.prepend(el);
-  }
-  el.innerHTML = `<div class="font-bold text-amber-400 text-sm">信用卡繳款提醒</div>${items.join("")}`;
-}
-function buildCardIcs(cards) {
-  const pad = (n) => String(n).padStart(2, "0");
-  const ymd = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
-  const txt = (s) => String(s).replace(/\\/g, "\\\\").replace(/[,;]/g, (m) => "\\" + m).replace(/\n/g, "\\n");
-  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const L = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Finance PWA//Card Reminder//ZH", "CALSCALE:GREGORIAN", "X-WR-CALNAME:信用卡繳款提醒"];
-  let n = 0;
-  cards.forEach((c, ci) => {
-    const cfg = c.card || {};
-    const reminds = Array.isArray(cfg.remindDays) && cfg.remindDays.length ? cfg.remindDays : [3];
-    [["due", cfg.dueDay], ["close", cfg.closingDay]].forEach(([kind, day]) => {
-      if (!day) return;
-      for (let k = 0; k < 12; k++) {
-        const base = new Date(today.getFullYear(), today.getMonth() + k, 1);
-        const y = base.getFullYear(), m = base.getMonth();
-        const d = new Date(y, m, cardClampDay(y, m, day));
-        if (d < today) continue;
-        const end = new Date(d); end.setDate(end.getDate() + 1);
-        L.push("BEGIN:VEVENT", `UID:card${ci}-${kind}-${y}${pad(m + 1)}-${txt(c.name)}@finance-pwa`, `DTSTAMP:${stamp}`,
-          `DTSTART;VALUE=DATE:${ymd(d)}`, `DTEND;VALUE=DATE:${ymd(end)}`,
-          `SUMMARY:${txt(kind === "due" ? `💳 ${c.name} 繳款日` : `🧾 ${c.name} 帳單結帳日`)}`,
-          `DESCRIPTION:${txt(kind === "due" ? `請確認扣款帳戶「${cfg.payAccount || "未設定"}」餘額足夠` : "本期帳單結算")}`);
-        if (kind === "due") reminds.forEach(r => {
-          L.push("BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${txt(c.name + " 即將繳款")}`, r === 0 ? "TRIGGER:PT9H" : `TRIGGER:-PT${r * 24 - 9}H`, "END:VALARM");
-        });
-        L.push("END:VEVENT"); n++;
-      }
-    });
-  });
-  L.push("END:VCALENDAR");
-  return { text: L.join("\r\n"), count: n };
-}
-function downloadCardIcs(cards) {
-  const { text, count } = buildCardIcs(cards);
-  if (!count) return window.showToast("請先為信用卡設定繳款日或截止日", true);
-  const blob = new Blob([text], { type: "text/calendar;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "信用卡繳款提醒.ics";
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  window.showToast("已產生行事曆檔，開啟後選「加入全部」即可");
-}
-function openCardSettings(accName) {
-  const app = window.__FINANCE_APP__;
-  const accs = app?.getState?.().globalData?.assets?.accounts || [];
-  const acc = accs.find(a => a.name === accName);
-  if (!acc) return;
-  const banks = accs.filter(a => a.category === "銀行" || a.category === "現金");
-  const cfg = acc.card || {};
-  const cur = cfg.payAccount || banks[0]?.name || "";
-  const reminds = Array.isArray(cfg.remindDays) ? cfg.remindDays : [3, 1];
-  document.getElementById("card-settings-modal")?.remove();
-  const m = document.createElement("div");
-  m.id = "card-settings-modal";
-  m.className = "fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4";
-  m.innerHTML = `<div class="modal-sheet w-full max-w-md p-5 space-y-3 text-xs">
-    <div class="flex justify-between items-center border-b pb-2.5"><h3 class="text-base font-bold">${esc(acc.name)}・卡片設定</h3>
-      <button type="button" data-cs-close aria-label="關閉" class="text-slate-400 p-1 text-lg leading-none">×</button></div>
-    <div class="grid grid-cols-2 gap-2">
-      <div><span class="text-slate-400">帳單截止日（每月）</span><input id="cs-closing" type="number" inputmode="numeric" min="1" max="31" class="w-full p-2 mt-1" value="${cfg.closingDay || ""}"></div>
-      <div><span class="text-slate-400">繳款日（每月）</span><input id="cs-due" type="number" inputmode="numeric" min="1" max="31" class="w-full p-2 mt-1" value="${cfg.dueDay || ""}"></div>
-    </div>
-    <div><span class="text-slate-400">繳款帳戶</span><select id="cs-pay" class="w-full p-2 mt-1">${banks.map(b => `<option value="${esc(b.name)}" ${b.name === cur ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>
-    <div><span class="text-slate-400">繳款提醒</span><div class="flex flex-wrap gap-3 mt-1.5">${CARD_REMIND_OPTS.map(([v, l]) => `<label class="flex items-center gap-1"><input type="checkbox" class="cs-remind" value="${v}" ${reminds.includes(v) ? "checked" : ""}> ${l}</label>`).join("")}</div></div>
-    <button type="button" id="cs-save" class="w-full py-3 btn-primary font-bold rounded-2xl">儲存</button></div>`;
-  document.body.appendChild(m);
-  const close = () => m.remove();
-  m.addEventListener("click", (e) => { if (e.target === m) close(); });
-  m.querySelector("[data-cs-close]").onclick = close;
-  m.querySelector("#cs-save").onclick = async () => {
-    const okDay = (n) => Number.isInteger(n) && n >= 1 && n <= 31;
-    const cdRaw = m.querySelector("#cs-closing").value, ddRaw = m.querySelector("#cs-due").value;
-    const cd = parseInt(cdRaw, 10), dd = parseInt(ddRaw, 10);
-    if (cdRaw !== "" && !okDay(cd)) return window.showToast("帳單截止日請填 1–31", true);
-    if (ddRaw !== "" && !okDay(dd)) return window.showToast("繳款日請填 1–31", true);
-    acc.card = {
-      closingDay: okDay(cd) ? cd : null,
-      dueDay: okDay(dd) ? dd : null,
-      payAccount: m.querySelector("#cs-pay").value || "",
-      remindDays: Array.from(m.querySelectorAll(".cs-remind:checked")).map(x => parseInt(x.value, 10))
-    };
-    try { await app.saveOverview(); window.showToast("已儲存卡片設定"); close(); app.rerender?.(); }
-    catch (e) { window.showToast("儲存失敗：" + ((e && e.message) || "請檢查網路"), true); }
-  };
-}
-
 let calcExpr = "";
 let currentType = "支出";
 let selectedMainCat = "";
@@ -903,6 +774,15 @@ function patchLedgerAndBalances() {
     const cards = allAccs.filter(a => a.category === "信用卡" || a.name.includes("卡"));
     const banks = allAccs.filter(a => a.category === "銀行" || a.category === "現金");
 
+    const defaultPairs = {
+      "台新GOGO卡": "台新Richart網銀",
+      "聯邦賴點卡": "NewNewBank",
+      "國泰CUBE卡": "國泰交割戶",
+      "彰銀MY購卡": "彰化銀行(信用)",
+      "永豐DaWAY": "永豐銀行",
+      "中國信託秀泰卡": "中國信託HB",
+      "玉山Unicard": "玉山銀行"
+    };
 
     if (!cards.length) {
       gapEl.innerHTML = `<div class="text-xs text-slate-400 py-4 text-center">尚未建立信用卡帳戶，新增「信用卡」分類帳戶後即可自動試算扣款差額。</div>`;
@@ -910,11 +790,7 @@ function patchLedgerAndBalances() {
       gapEl.innerHTML = `<div class="text-xs text-slate-400 py-4 text-center">請先新增至少一個「銀行」或「現金」帳戶作為扣款帳戶。</div>`;
     } else {
       gapEl.innerHTML = cards.map(c => {
-        const chosenBank = cardPayAccountOf(c, banks, savedMap);
-        const cfg = c.card || {};
-        const dueTxt = cfg.dueDay ? (() => { const d = cardNextOccurrence(cfg.dueDay), left = cardDaysUntil(d); return `繳款 ${cfg.dueDay} 日（${left === 0 ? "今天" : left + " 天後"}）`; })() : "";
-        const closeTxt = cfg.closingDay ? `截止 ${cfg.closingDay} 日` : "";
-        const cfgLine = [closeTxt, dueTxt].filter(Boolean).join("・") || "尚未設定截止日 / 繳款日";
+        const chosenBank = savedMap[c.name] || (banks.find(b => b.name === defaultPairs[c.name])?.name) || banks[0].name;
         const bBal = Number(liveMap[chosenBank] || 0);
         const cDue = Math.abs(Number(liveMap[c.name] || 0));
         const need = Math.max(0, cDue - bBal);
@@ -926,10 +802,6 @@ function patchLedgerAndBalances() {
                 <span class="${need > 0 ? "text-rose-400" : "text-emerald-400"}">${need > 0 ? "需補 NT$ " + Math.round(need).toLocaleString() : "餘額充足"}</span>
                 <button type="button" data-del-card="${esc(c.name)}" class="del-card-acc px-2 py-0.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-400 text-xs font-bold">刪除</button>
               </div>
-            </div>
-            <div class="flex items-center justify-between gap-2 text-slate-400">
-              <span class="truncate">${esc(cfgLine)}</span>
-              <button type="button" data-card-cfg="${esc(c.name)}" class="shrink-0 px-2 py-0.5 rounded-lg btn-secondary font-bold">設定</button>
             </div>
             <div class="flex items-center justify-between gap-2 text-slate-400">
               <div class="flex items-center gap-1 min-w-0">
@@ -947,27 +819,9 @@ function patchLedgerAndBalances() {
         sel.addEventListener("change", () => {
           savedMap[sel.dataset.card] = sel.value;
           try { localStorage.setItem(CARD_BANK_MAP_KEY, JSON.stringify(savedMap)); } catch (e) {}
-          const accObj = (state.globalData?.assets?.accounts || []).find(a => a.name === sel.dataset.card);
-          if (accObj) {
-            accObj.card = { ...(accObj.card || {}), payAccount: sel.value };
-            window.__FINANCE_APP__?.saveOverview?.().catch(() => {});
-          }
           patchLedgerAndBalances();
         });
       });
-
-      gapEl.querySelectorAll("[data-card-cfg]").forEach(btn => {
-        btn.addEventListener("click", () => openCardSettings(btn.dataset.cardCfg));
-      });
-      if (cards.some(c => c.card?.dueDay || c.card?.closingDay)) {
-        const icsBtn = document.createElement("button");
-        icsBtn.type = "button";
-        icsBtn.className = "w-full py-2 rounded-xl btn-secondary font-bold text-xs";
-        icsBtn.textContent = "📅 加入手機行事曆提醒（.ics）";
-        icsBtn.addEventListener("click", () => downloadCardIcs(cards));
-        gapEl.appendChild(icsBtn);
-      }
-      renderCardDueBanner(cards, liveMap, banks, savedMap);
 
       gapEl.querySelectorAll(".del-card-acc").forEach(btn => {
         btn.addEventListener("click", () => handleDeleteCreditCardAccount(btn.dataset.delCard));
@@ -1502,6 +1356,14 @@ function closeFanMenu() {
   document.querySelectorAll("#qe-fan-svg path").forEach(p => { p.classList.remove("on"); p._key = ""; });
 }
 
+function setKeypadCollapsed(collapsed) {
+  const card = document.getElementById("qe-sheet-card");
+  const label = document.getElementById("qe-kp-bar-label");
+  if (!card) return;
+  card.classList.toggle("is-kp-collapsed", !!collapsed);
+  if (label) label.textContent = collapsed ? "展開數字鍵盤" : "下滑或點此收合鍵盤";
+}
+
 function buildQuickEntryUI() {
   if (document.getElementById("qe-modal")) return;
 
@@ -1614,9 +1476,9 @@ function buildQuickEntryUI() {
       </div>
 
       <div class="qe-head">
-        <button id="qe-close-btn" type="button" aria-label="關閉視窗" class="qe-round-btn"><i data-lucide="x" class="w-5 h-5"></i></button>
+        <button id="qe-close-btn" type="button" aria-label="關閉視窗" class="qe-round-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
         <div class="qe-title" id="qe-title">新增記錄</div>
-        <button id="qe-save-top" type="button" aria-label="儲存" class="qe-round-btn"><i data-lucide="check" class="w-5 h-5"></i></button>
+        <button id="qe-save-top" type="button" aria-label="儲存" class="qe-round-btn"><i data-lucide="check" class="w-4 h-4"></i></button>
       </div>
 
       <div class="qe-tabs">
@@ -1632,7 +1494,7 @@ function buildQuickEntryUI() {
 
         <div class="qe-amt-row">
           <div class="qe-photo-wrap">
-            <label for="qe-photo-inp" title="附加照片（只存在這台裝置）" class="qe-photo-tile"><i data-lucide="camera" class="w-6 h-6"></i><span>照片</span></label>
+            <label for="qe-photo-inp" title="附加照片（只存在這台裝置）" class="qe-photo-tile"><i data-lucide="camera" class="w-5 h-5"></i><span>照片</span></label>
             <input type="file" id="qe-photo-inp" accept="image/*" class="hidden">
             <div id="qe-photo-preview" class="hidden qe-photo-prev">
               <img id="qe-photo-thumb" alt="">
@@ -1646,7 +1508,7 @@ function buildQuickEntryUI() {
             </div>
             <div class="qe-name-box">
               <input type="text" id="qe-name-input" placeholder="名稱（可選）">
-              <button type="button" id="qe-save-combo-btn" class="qe-star" title="存為雲端常用組合" aria-label="存為常用組合"><i data-lucide="star" class="w-4 h-4"></i></button>
+              <button type="button" id="qe-save-combo-btn" class="qe-star" title="存為雲端常用組合" aria-label="存為常用組合"><i data-lucide="star" class="w-3.5 h-3.5"></i></button>
             </div>
           </div>
         </div>
@@ -1663,8 +1525,8 @@ function buildQuickEntryUI() {
           <div class="qe-field full qe-date-field">
             <span>日期</span>
             <div class="flex items-center gap-1.5 min-w-0">
-              <button type="button" id="qe-date-today" class="px-2.5 py-1.5 rounded-xl btn-primary text-xs font-bold shrink-0">今天</button>
-              <button type="button" id="qe-date-yest" class="px-2.5 py-1.5 rounded-xl btn-secondary text-xs font-bold shrink-0">昨天</button>
+              <button type="button" id="qe-date-today" class="px-2 py-1 rounded-lg btn-primary text-[11px] font-bold shrink-0">今天</button>
+              <button type="button" id="qe-date-yest" class="px-2 py-1 rounded-lg btn-secondary text-[11px] font-bold shrink-0">昨天</button>
               <input type="date" id="qe-date-inp" aria-label="選擇日期" class="qe-date-input">
             </div>
           </div>
@@ -1674,6 +1536,10 @@ function buildQuickEntryUI() {
       </div>
 
       <div id="qe-keypad-wrap">
+        <button id="qe-kp-bar" type="button" class="qe-kp-bar" aria-label="往下滑隱藏鍵盤或點擊切換">
+          <span class="qe-kp-pill"></span>
+          <span id="qe-kp-bar-label">下滑或點此收合鍵盤</span>
+        </button>
         <div class="qe-pad">
           ${["7","8","9","⌫","4","5","6","×","1","2","3","÷",".","0","-","+"].map(k => `
             <button type="button" data-key="${k}" class="qe-key-btn">${esc(k)}</button>
@@ -1690,6 +1556,40 @@ function buildQuickEntryUI() {
   `;
   document.body.appendChild(sheet);
   if (window.lucide) lucide.createIcons();
+
+  const kpBar = document.getElementById("qe-kp-bar");
+  if (kpBar) {
+    let kpStartY = 0, kpDragged = false;
+    kpBar.addEventListener("pointerdown", (e) => {
+      kpStartY = e.clientY;
+      kpDragged = false;
+      try { kpBar.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    kpBar.addEventListener("pointermove", (e) => {
+      if (!kpStartY) return;
+      const dy = e.clientY - kpStartY;
+      if (dy > 14) {
+        kpDragged = true;
+        setKeypadCollapsed(true);
+      } else if (dy < -14) {
+        kpDragged = true;
+        setKeypadCollapsed(false);
+      }
+    });
+    kpBar.addEventListener("pointerup", () => {
+      const wasDragged = kpDragged;
+      kpStartY = 0;
+      kpDragged = false;
+      if (!wasDragged) {
+        const isCollapsed = document.getElementById("qe-sheet-card")?.classList.contains("is-kp-collapsed");
+        setKeypadCollapsed(!isCollapsed);
+      }
+    });
+    kpBar.addEventListener("pointercancel", () => {
+      kpStartY = 0;
+      kpDragged = false;
+    });
+  }
 
   sheet.addEventListener("click", (e) => {
     if (e.target === sheet) sheet.classList.add("hidden");
@@ -1735,8 +1635,8 @@ function buildQuickEntryUI() {
   const syncDateChips = () => {
     const todayStr = formatIsoDate(new Date());
     const yestStr = formatIsoDate(new Date(Date.now() - 86400000));
-    btnToday.className = `px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0 ${dateInp.value === todayStr ? "btn-primary" : "btn-secondary"}`;
-    btnYest.className = `px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0 ${dateInp.value === yestStr ? "btn-primary" : "btn-secondary"}`;
+    btnToday.className = `px-2 py-1 rounded-lg text-[11px] font-bold shrink-0 ${dateInp.value === todayStr ? "btn-primary" : "btn-secondary"}`;
+    btnYest.className = `px-2 py-1 rounded-lg text-[11px] font-bold shrink-0 ${dateInp.value === yestStr ? "btn-primary" : "btn-secondary"}`;
   };
   btnToday.addEventListener("click", () => { dateInp.value = formatIsoDate(new Date()); syncDateChips(); });
   btnYest.addEventListener("click", () => { dateInp.value = formatIsoDate(new Date(Date.now() - 86400000)); syncDateChips(); });
@@ -1827,8 +1727,8 @@ function openQuickSheet(editTx, presetSeed) {
   pendingInvoiceNo = (!editTx && presetSeed?.invoiceNo) ? String(presetSeed.invoiceNo).trim() : "";
   renderInvoiceBadge();
 
-  document.getElementById("qe-date-today").className = `px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0 ${dateInp.value === formatIsoDate(new Date()) ? "btn-primary" : "btn-secondary"}`;
-  document.getElementById("qe-date-yest").className = `px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0 ${dateInp.value === formatIsoDate(new Date(Date.now() - 86400000)) ? "btn-primary" : "btn-secondary"}`;
+  document.getElementById("qe-date-today").className = `px-2 py-1 rounded-lg text-[11px] font-bold shrink-0 ${dateInp.value === formatIsoDate(new Date()) ? "btn-primary" : "btn-secondary"}`;
+  document.getElementById("qe-date-yest").className = `px-2 py-1 rounded-lg text-[11px] font-bold shrink-0 ${dateInp.value === formatIsoDate(new Date(Date.now() - 86400000)) ? "btn-primary" : "btn-secondary"}`;
 
   document.getElementById("qe-name-input").value = seed?.name || "";
   document.getElementById("qe-merchant-inp").value = editTx?.merchant || seed?.merchant || "";
@@ -1846,6 +1746,7 @@ function openQuickSheet(editTx, presetSeed) {
     PhotoDB.get(editTx.id).then(blob => { if (blob && editingTxSnapshot?.id === editTx.id && !pendingPhotoBlob) showPhotoPreview(blob); }).catch(() => {});
   }
 
+  setKeypadCollapsed(false);
   setQuickType(currentType);
   renderPresetsBar();
   renderCategoryChips();
