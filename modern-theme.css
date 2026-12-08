@@ -10,10 +10,10 @@
   --ink-2:#475569;
   --ink-3:#64748b;
   --ink-4:#94a3b8;
-  --accent:#4a7c78;       /* 柔和鼠尾草綠 */
-  --red:#c96a66;          /* 柔霧磚紅 */
-  --green:#4d8b6f;        /* 柔霧森林綠 */
-  --amber:#b8834a;        /* 柔霧暖杏 */
+  --accent:#4a7c78; /* 柔和鼠尾草綠 */
+  --red:#c96a66;    /* 柔霧磚紅 */
+  --green:#4d8b6f;  /* 柔霧森林綠 */
+  --amber:#b8834a;  /* 柔霧暖杏 */
   --line:rgba(100,116,139,.15);
   --glass:rgba(255,255,255,.86);
   --glass-flat:rgba(255,255,255,.94);
@@ -46,10 +46,10 @@
   --ink-2:#cbd5e1;
   --ink-3:#94a3b8;
   --ink-4:#64748b;
-  --accent:#7fb5b0;       /* 夜間柔霧薄荷灰 */
-  --red:#e08a86;          /* 夜間柔霧珊瑚紅 */
-  --green:#78b89a;        /* 夜間柔霧嫩綠 */
-  --amber:#d9a96c;        /* 夜間柔霧暖金 */
+  --accent:#7fb5b0; /* 夜間柔霧薄荷灰 */
+  --red:#e08a86;    /* 夜間柔霧珊瑚紅 */
+  --green:#78b89a;  /* 夜間柔霧嫩綠 */
+  --amber:#d9a96c;  /* 夜間柔霧暖金 */
   --line:rgba(148,163,184,.14);
   --glass:rgba(26,33,48,.82);
   --glass-flat:rgba(30,38,54,.92);
@@ -107,7 +107,6 @@ html body .glass-card {
   -webkit-backdrop-filter:blur(16px) saturate(135%); backdrop-filter:blur(16px) saturate(135%);
 }
 
-/* 每個區隔區域的細線分隔 */
 html body .section-divider,
 html body .border-b,
 html body .border-t {
@@ -294,7 +293,6 @@ html body #qe-fan-hint {
   opacity:0; transition:opacity .15s ease;
 }
 html body #qe-fan-hint.show { opacity:1; }
-/* ---- 扇形記帳：分層細線 / 子類別外觀 / 主類別避免疊圖 ---- */
 html body #qe-fan-svg path.qe-ring {
   fill:none; stroke:var(--ink-3); stroke-width:1; stroke-dasharray:2 6; stroke-linecap:round;
   stroke-dashoffset:0; opacity:.38; transition:none;
@@ -517,7 +515,6 @@ html body .avatar-btn img, html body .avatar-big img { width:100%; height:100%; 
 html body .avatar-big { width:88px; height:88px; border-radius:50%; overflow:hidden; border:2px solid var(--card-border); }
 html body .avatar-big svg { display:block; }
 
-/* 記帳頁：緊湊單頁／可捲動中間區 + 可往下滑隱藏的鍵盤 Bar */
 html body .qe-sheet {
   display:flex; flex-direction:column; gap:0;
   height:calc(100dvh - env(safe-area-inset-top,0px) - 6px); max-height:none;
@@ -548,7 +545,6 @@ html body .qe-type-btn.is-on::after {
   content:""; position:absolute; left:8px; right:8px; bottom:-1px; height:2.5px; border-radius:3px; background:var(--accent);
 }
 
-/* 主類別：緊湊圓形圖示格 */
 html body .qe-cat-grid { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:7px 4px; }
 html body .qe-cat-tile {
   display:flex; flex-direction:column; align-items:center; gap:3px; min-width:0;
@@ -566,7 +562,6 @@ html body .qe-cat-name { max-width:100%; overflow:hidden; text-overflow:ellipsis
 html body .qe-sheet .qe-sub-row { padding:5px 8px; }
 html body .qe-sub-chip { padding:4px 9px !important; font-size:11px !important; }
 
-/* 金額列 */
 html body .qe-amt-row { display:grid; grid-template-columns:72px minmax(0,1fr); gap:8px; }
 html body .qe-photo-wrap { position:relative; }
 html body .qe-photo-tile {
@@ -597,7 +592,6 @@ html body .qe-star {
 }
 html body .qe-summary { font-size:11px; font-weight:700; color:var(--accent); }
 
-/* 欄位格 */
 html body .qe-field-grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:6px; }
 html body .qe-field {
   display:flex; flex-direction:column; gap:1px; min-width:0;
@@ -611,7 +605,6 @@ html body .qe-field select, html body .qe-field input {
 }
 html body .qe-field .qe-date-input { flex:1 1 0; font-size:12.5px !important; }
 
-/* 鍵盤上方滑動/收合 Bar + 緊湊數字鍵盤 */
 html body .qe-sheet #qe-keypad-wrap {
   display:flex; flex-direction:column; gap:5px;
   padding:4px 12px calc(env(safe-area-inset-bottom,0px) + 8px);
@@ -641,3 +634,17 @@ html body .qe-sheet #qe-save-btn, html body .qe-sheet #qe-save-again-btn {
   html body .qe-cat-ico { width:36px; height:36px; font-size:15px; }
 }
 html body .modal-sheet, html body .qe-sheet { overscroll-behavior:contain; }
+
+/* ---------- 11. 長列表彈窗底部固定操作列（Sticky Footer） ---------- */
+html body .modal-sticky-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin-left: -1.25rem;
+  margin-right: -1.25rem;
+  padding: 0.75rem 1.25rem calc(env(safe-area-inset-bottom, 0px) + 1rem);
+  background: var(--glass-strong);
+  border-top: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+}

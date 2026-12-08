@@ -328,7 +328,7 @@
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=14">
+  <link rel="stylesheet" href="modern-theme.css?v=15">
   <link rel="stylesheet" href="themes.css?v=3">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
@@ -687,8 +687,9 @@
         </div>
 
         <div id="sub-luna" class="asset-sub-panel hidden space-y-2">
-          <div class="flex justify-end">
-            <button id="btn-add-fund-account" type="button" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">+ 新增專戶</button>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] text-slate-400">專戶獨立計算，不列入淨資產加總</span>
+            <button id="btn-add-fund-account" type="button" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold shrink-0">+ 新增專戶</button>
           </div>
           <div id="pet-fund-card" class="glass-card p-3 space-y-2">
             <div class="flex justify-between items-start gap-2">
@@ -700,8 +701,15 @@
             </div>
             <div class="grid grid-cols-2 gap-2 text-xs pt-2 border-t">
               <div><span class="text-slate-400">本月存入</span><input type="number" inputmode="decimal" id="in-pet-deposit" class="w-full p-2 mt-1"></div>
-              <div><span class="text-slate-400">本月結餘</span><input type="number" inputmode="decimal" id="in-pet-balance" class="w-full p-2 mt-1"></div>
+              <div>
+                <div class="flex items-center justify-between gap-1">
+                  <span class="text-slate-400">本月結餘</span>
+                  <button type="button" id="btn-pet-calc-bal" class="text-[10px] font-bold text-cyan-400">帶入上月+存入</button>
+                </div>
+                <input type="number" inputmode="decimal" id="in-pet-balance" class="w-full p-2 mt-1">
+              </div>
             </div>
+            <div id="txt-pet-prev-hint" class="text-[11px] text-slate-400"></div>
             <button id="btn-apply-pet" class="w-full py-2 rounded-xl btn-primary font-semibold text-xs">套用專用基金</button>
           </div>
 
@@ -715,8 +723,15 @@
             </div>
             <div class="grid grid-cols-2 gap-2 text-xs pt-2 border-t">
               <div><span class="text-slate-400">本月應繳</span><input type="number" inputmode="decimal" id="in-mortgage-payment" class="w-full p-2 mt-1"></div>
-              <div><span class="text-slate-400">專戶結餘</span><input type="number" inputmode="decimal" id="in-mortgage-balance" class="w-full p-2 mt-1"></div>
+              <div>
+                <div class="flex items-center justify-between gap-1">
+                  <span class="text-slate-400">專戶結餘</span>
+                  <button type="button" id="btn-mort-calc-bal" class="text-[10px] font-bold text-cyan-400">帶入上月+應繳</button>
+                </div>
+                <input type="number" inputmode="decimal" id="in-mortgage-balance" class="w-full p-2 mt-1">
+              </div>
             </div>
+            <div id="txt-mort-prev-hint" class="text-[11px] text-slate-400"></div>
             <button id="btn-apply-mortgage" class="w-full py-2 rounded-xl btn-primary font-semibold text-xs">套用房貸專戶</button>
           </div>
 
@@ -1053,25 +1068,47 @@
 
   <!-- 證券持股管理彈窗 -->
   <div id="stock-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="modal-sheet w-full max-w-md p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+    <div class="modal-sheet w-full max-w-md p-5 pb-0 space-y-3 max-h-[90vh] overflow-y-auto">
       <div class="flex justify-between items-center border-b pb-2.5">
         <h3 class="text-base font-bold" id="stock-modal-title">證券持股管理</h3>
-        <button aria-label="關閉視窗" onclick="document.getElementById('stock-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="btn-toggle-quick-sec-acc" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">+ 證券帳戶</button>
+          <button aria-label="關閉視窗" onclick="document.getElementById('stock-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
       </div>
-      <div class="flex gap-2 text-xs min-w-0">
-        <input type="text" id="new-stock-ticker" class="flex-1 min-w-0 p-2 uppercase" placeholder="代號如 2330, 00878">
-        <select id="new-stock-target-acc" aria-label="選擇證券帳戶" class="p-2 shrink-0"></select>
-        <button id="btn-add-stock-item" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">新增</button>
+      <div id="quick-sec-acc-box" class="hidden p-2.5 rounded-xl bg-slate-800/40 border space-y-2 text-xs">
+        <div class="font-bold text-cyan-400">快速新增證券帳戶</div>
+        <div class="flex gap-1.5 min-w-0">
+          <input type="text" id="quick-sec-acc-name" class="flex-1 min-w-0 p-2" placeholder="如：富邦證券、Firstrade">
+          <select id="quick-sec-acc-cur" class="p-2 font-bold shrink-0">
+            <option value="TWD">TWD</option>
+            <option value="USD">USD</option>
+          </select>
+          <button type="button" id="btn-quick-sec-acc-save" class="px-3 py-1.5 btn-primary rounded-xl font-bold shrink-0">建立</button>
+        </div>
+      </div>
+      <div class="space-y-1">
+        <div class="flex gap-2 text-xs min-w-0">
+          <input type="text" id="new-stock-ticker" class="flex-1 min-w-0 p-2 uppercase" placeholder="台股 2330 / 00878 或美股 NVDA / QQQ">
+          <select id="new-stock-target-acc" aria-label="選擇證券帳戶" class="p-2 shrink-0"></select>
+          <button id="btn-add-stock-item" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">新增</button>
+        </div>
+        <div class="flex items-center justify-between text-[11px] text-slate-400 px-0.5">
+          <span>同帳戶同代號會自動合併股數與成本</span>
+          <button type="button" id="btn-refresh-all-stocks" class="text-cyan-400 font-bold">↻ 更新全部報價</button>
+        </div>
       </div>
       <div id="stock-inputs-container" class="space-y-2 text-xs"></div>
-      <div class="text-xs font-bold" id="calc-stock-summary"></div>
-      <button id="btn-apply-stocks" class="w-full py-3 btn-primary font-bold rounded-2xl">寫入當月證券現值與成本</button>
+      <div class="modal-sticky-foot space-y-2">
+        <div class="text-xs font-bold" id="calc-stock-summary"></div>
+        <button id="btn-apply-stocks" class="w-full py-3 btn-primary font-bold rounded-2xl">寫入當月證券現值與成本</button>
+      </div>
     </div>
   </div>
 
   <!-- 編輯薪資彈窗 -->
   <div id="salary-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="modal-sheet w-full max-w-md p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+    <div class="modal-sheet w-full max-w-md p-5 pb-0 space-y-3 max-h-[90vh] overflow-y-auto">
       <div class="flex justify-between items-center border-b pb-2.5">
         <h3 class="text-base font-bold" id="salary-modal-title">編輯薪資分配</h3>
         <button aria-label="關閉視窗" onclick="document.getElementById('salary-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
@@ -1085,24 +1122,28 @@
       <div id="salary-edit-list" class="space-y-2 text-xs"></div>
       <button id="btn-sal-add-item" type="button" class="w-full py-2 btn-secondary rounded-xl text-xs font-semibold">＋ 新增項目</button>
       <div id="salary-hidden-box" class="hidden space-y-1.5 text-xs"></div>
-      <div class="sal-preview">
-        <div><span class="text-slate-400">實發總薪資</span><b id="sal-prev-total">0</b></div>
-        <div><span class="text-slate-400">本月剩餘活存</span><b id="sal-prev-savings">0</b></div>
-      </div>
       <p class="text-[11px] leading-relaxed text-slate-400">加項會加進總薪、扣項會從總薪扣掉，分配則從總薪撥出去用來算剩餘活存。預設項目只能隱藏（隱藏後不列入計算），自訂項目可以刪除。項目名稱與類型各月份共用，金額每月各自儲存。</p>
-      <button id="btn-apply-salary" class="w-full py-3 btn-primary font-bold rounded-2xl">套用薪資</button>
+      <div class="modal-sticky-foot space-y-2">
+        <div class="sal-preview">
+          <div><span class="text-slate-400">實發總薪資</span><b id="sal-prev-total">0</b></div>
+          <div><span class="text-slate-400">本月剩餘活存</span><b id="sal-prev-savings">0</b></div>
+        </div>
+        <button id="btn-apply-salary" class="w-full py-3 btn-primary font-bold rounded-2xl">套用薪資</button>
+      </div>
     </div>
   </div>
 
   <!-- 編輯帳戶金額彈窗 -->
   <div id="accounts-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="modal-sheet w-full max-w-md p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+    <div class="modal-sheet w-full max-w-md p-5 pb-0 space-y-3 max-h-[90vh] overflow-y-auto">
       <div class="flex justify-between items-center border-b pb-2.5">
         <h3 class="text-base font-bold" id="accounts-modal-title">編輯各帳戶金額</h3>
         <button aria-label="關閉視窗" onclick="document.getElementById('accounts-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
       <div id="modal-accounts-inputs" class="space-y-2.5 text-xs"></div>
-      <button id="btn-apply-accounts" class="w-full py-3 btn-primary font-bold rounded-2xl">套用帳戶金額</button>
+      <div class="modal-sticky-foot">
+        <button id="btn-apply-accounts" class="w-full py-3 btn-primary font-bold rounded-2xl">套用帳戶金額</button>
+      </div>
     </div>
   </div>
 
@@ -2674,10 +2715,28 @@
       document.getElementById("txt-mortgage-acc").textContent = mortAcc ? mortAcc.name : "尚未建立房貸專戶";
       document.getElementById("txt-luna-balance").textContent = "NT$ " + Math.round(Number(petAcc?.values?.[mIdx] || 0)).toLocaleString();
       document.getElementById("txt-mortgage-balance").textContent = "NT$ " + Math.round(Number(mortAcc?.values?.[mIdx] || 0)).toLocaleString();
-      document.getElementById("in-pet-deposit").value = s.luna?.[mIdx] ?? 0;
+      const prevIdx = mIdx > 0 ? mIdx - 1 : -1;
+      const petPrev = prevIdx >= 0 ? Math.round(Number(petAcc?.values?.[prevIdx] || 0)) : 0;
+      const petDep = Number(s.luna?.[mIdx] ?? 0);
+      document.getElementById("in-pet-deposit").value = petDep;
       document.getElementById("in-pet-balance").value = Math.round(Number(petAcc?.values?.[mIdx] || 0));
-      document.getElementById("in-mortgage-payment").value = s.mortgage?.[mIdx] ?? 0;
+      const petHintEl = document.getElementById("txt-pet-prev-hint");
+      if (petHintEl) {
+        petHintEl.textContent = prevIdx >= 0
+          ? `上月結餘 NT$ ${petPrev.toLocaleString()} ＋ 本月存入 NT$ ${Math.round(petDep).toLocaleString()} ＝ NT$ ${(petPrev + Math.round(petDep)).toLocaleString()}`
+          : `目前為首月紀錄，可直接輸入本月結餘`;
+      }
+
+      const mortPrev = prevIdx >= 0 ? Math.round(Number(mortAcc?.values?.[prevIdx] || 0)) : 0;
+      const mortPay = Number(s.mortgage?.[mIdx] ?? 0);
+      document.getElementById("in-mortgage-payment").value = mortPay;
       document.getElementById("in-mortgage-balance").value = Math.round(Number(mortAcc?.values?.[mIdx] || 0));
+      const mortHintEl = document.getElementById("txt-mort-prev-hint");
+      if (mortHintEl) {
+        mortHintEl.textContent = prevIdx >= 0
+          ? `上月結餘 NT$ ${mortPrev.toLocaleString()} ＋ 本月應繳 NT$ ${Math.round(mortPay).toLocaleString()} ＝ NT$ ${(mortPrev + Math.round(mortPay)).toLocaleString()}`
+          : `目前為首月紀錄，可直接輸入專戶結餘`;
+      }
 
       const petDelBtn = document.getElementById("btn-del-pet-fund");
       if (petDelBtn) {
@@ -3236,74 +3295,315 @@
       await saveOverviewCloud(); renderAll(); window.showToast("已套用房貸專戶");
     });
 
+    document.getElementById("btn-pet-calc-bal")?.addEventListener("click", () => {
+      const mIdx = parseInt(selectMonth.value || "0", 10);
+      const petAcc = findPetFundAccount(globalData?.assets?.accounts || []);
+      const prevVal = mIdx > 0 ? Math.round(Number(petAcc?.values?.[mIdx - 1] || 0)) : 0;
+      const depVal = Math.round(parseFloat(document.getElementById("in-pet-deposit").value) || 0);
+      document.getElementById("in-pet-balance").value = prevVal + depVal;
+      window.showToast(`已帶入 ${prevVal.toLocaleString()} + ${depVal.toLocaleString()} = ${(prevVal + depVal).toLocaleString()}`);
+    });
+    document.getElementById("btn-mort-calc-bal")?.addEventListener("click", () => {
+      const mIdx = parseInt(selectMonth.value || "0", 10);
+      const mortAcc = findMortgageAccount(globalData?.assets?.accounts || []);
+      const prevVal = mIdx > 0 ? Math.round(Number(mortAcc?.values?.[mIdx - 1] || 0)) : 0;
+      const payVal = Math.round(parseFloat(document.getElementById("in-mortgage-payment").value) || 0);
+      document.getElementById("in-mortgage-balance").value = prevVal + payVal;
+      window.showToast(`已帶入 ${prevVal.toLocaleString()} + ${payVal.toLocaleString()} = ${(prevVal + payVal).toLocaleString()}`);
+    });
+
+    function normalizeStockTicker(rawInput) {
+      const raw = String(rawInput || "").trim().toUpperCase();
+      if (!raw) return "";
+      if (raw.includes(".")) return raw;
+      // 台股為數字開頭（如 2330、0050、00878、00679B）；純英文字母則為美股（如 AAPL、NVDA、QQQ、TSM）
+      if (/^\d/.test(raw)) {
+        return (/[A-Z]$/.test(raw) && raw.startsWith("00")) ? raw + ".TWO" : raw + ".TW";
+      }
+      return raw;
+    }
+
+    async function fetchStockQuoteFromGas(ticker) {
+      if (!userProfile.gasUrl || !userProfile.gasUrl.startsWith("https://script.google.com") || !navigator.onLine) {
+        return null;
+      }
+      try {
+        const idTok = await currentUser.getIdToken();
+        const res = await fetch(userProfile.gasUrl, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "queryStock", ticker, idToken: idTok })
+        });
+        const json = await res.json();
+        if (json && json.status === "success") {
+          return {
+            ticker: json.ticker || ticker,
+            name: json.name || ticker,
+            price: Number(json.price) || 0,
+            currency: json.currency || (ticker.endsWith(".TW") || ticker.endsWith(".TWO") ? "TWD" : "USD")
+          };
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function refreshStockTargetAccounts(preferAcc = "") {
+      const secAccs = (globalData?.assets?.accounts || [])
+        .filter(a => !hiddenAccounts.includes(a.name) && (a.category === "證券" || a.name.includes("證券") || a.name.includes("借券")))
+        .map(a => a.name);
+      const targetList = secAccs.length ? secAccs : ["證券帳戶"];
+      const sel = document.getElementById("new-stock-target-acc");
+      if (!sel) return;
+      sel.innerHTML = targetList.map(n => `<option value="${window.esc(n)}">${window.esc(n)}</option>`).join("");
+      if (preferAcc && targetList.includes(preferAcc)) sel.value = preferAcc;
+    }
+
+    document.getElementById("btn-toggle-quick-sec-acc")?.addEventListener("click", () => {
+      const box = document.getElementById("quick-sec-acc-box");
+      box?.classList.toggle("hidden");
+      if (!box?.classList.contains("hidden")) document.getElementById("quick-sec-acc-name")?.focus();
+    });
+
+    document.getElementById("btn-quick-sec-acc-save")?.addEventListener("click", async () => {
+      if (!currentUser) return window.showToast("離線狀態無法新增帳戶", true);
+      const nameInp = document.getElementById("quick-sec-acc-name");
+      const name = (nameInp?.value || "").trim();
+      const cur = document.getElementById("quick-sec-acc-cur")?.value || "TWD";
+      if (!name) { nameInp?.focus(); return window.showToast("請輸入證券帳戶名稱", true); }
+      if (!globalData?.assets) globalData = { assets: { months: [getCurrentRocMonthLabel()], accounts: [] }, salary: {} };
+      if (globalData.assets.accounts.some(a => String(a.name || "").trim().toLowerCase() === name.toLowerCase())) {
+        return window.showToast(`已有同名帳戶「${name}」`, true);
+      }
+      const len = (globalData.assets.months || []).length || 1;
+      globalData.assets.accounts.push({ category: "證券", name, currency: cur, values: Array(len).fill(0) });
+      await saveOverviewCloud();
+      nameInp.value = "";
+      document.getElementById("quick-sec-acc-box")?.classList.add("hidden");
+      refreshStockTargetAccounts(name);
+      renderAll();
+      window.showToast(`已新增證券帳戶「${name}」（${cur}）`);
+    });
+
     document.getElementById("btn-open-stock-modal").addEventListener("click", () => {
       const monthStr = selectMonth.options[selectMonth.selectedIndex]?.text || "";
       if (!portfolioByMonth[monthStr]) portfolioByMonth[monthStr] = [];
-      const secAccs = (globalData?.assets?.accounts || [])
-        .filter(a => a.category === "證券" || a.name.includes("證券") || a.name.includes("借券"))
-        .map(a => a.name);
-      const targetList = secAccs.length ? secAccs : ["證券帳戶"];
-      document.getElementById("new-stock-target-acc").innerHTML = targetList
-        .map(n => `<option value="${window.esc(n)}">${window.esc(n)}</option>`).join("");
-      renderStockList(monthStr); document.getElementById("stock-modal").classList.remove("hidden");
+      refreshStockTargetAccounts();
+      renderStockList(monthStr);
+      document.getElementById("stock-modal").classList.remove("hidden");
     });
+
+    function updateStockSummaryOnly(monthStr) {
+      const list = portfolioByMonth[monthStr] || [];
+      let totValTwd = 0, totCostTwd = 0;
+      list.forEach(stk => {
+        const isUsd = stk.currency === "USD" || (!stk.ticker.endsWith(".TW") && !stk.ticker.endsWith(".TWO") && /^[A-Z]/.test(stk.ticker));
+        const rate = isUsd ? (forexRates.USD || 32.2) : 1;
+        totValTwd += (Number(stk.price) || 0) * (Number(stk.shares) || 0) * rate;
+        totCostTwd += (Number(stk.cost) || 0) * rate;
+      });
+      const sumEl = document.getElementById("calc-stock-summary");
+      if (sumEl) {
+        sumEl.textContent = `合計現值：NT$ ${Math.round(totValTwd).toLocaleString()} · 合計成本：NT$ ${Math.round(totCostTwd).toLocaleString()}`;
+      }
+    }
+
     function renderStockList(monthStr) {
       const list = portfolioByMonth[monthStr] || [];
       const box = document.getElementById("stock-inputs-container"); box.innerHTML = "";
-      let totVal = 0, totCost = 0;
+      if (!list.length) {
+        box.innerHTML = `<div class="text-slate-400 text-center py-4">尚未新增持股，請在上方輸入台股或美股代號後按「新增」。</div>`;
+      }
       list.forEach((stk, idx) => {
-        totVal += (Number(stk.price) || 0) * (Number(stk.shares) || 0);
-        totCost += Number(stk.cost) || 0;
-        box.innerHTML += `<div class="p-2.5 rounded-xl bg-slate-800/40 border space-y-1.5"><div class="flex justify-between font-bold"><span>${window.esc(stk.name || stk.ticker)} (${window.esc(stk.ticker)}) · ${window.esc(stk.account)}</span><button data-sidx="${idx}" class="del-stk text-rose-400">刪除</button></div><div class="grid grid-cols-3 gap-1.5"><div><span class="text-xs text-slate-400">現價</span><input type="number" inputmode="decimal" step="any" data-sidx="${idx}" data-f="price" value="${stk.price || 0}" class="stk-inp w-full p-1 text-right"></div><div><span class="text-xs text-slate-400">股數</span><input type="number" inputmode="decimal" step="any" data-sidx="${idx}" data-f="shares" value="${stk.shares || 0}" class="stk-inp w-full p-1 text-right"></div><div><span class="text-xs text-slate-400">成本</span><input type="number" inputmode="decimal" step="any" data-sidx="${idx}" data-f="cost" value="${stk.cost || 0}" class="stk-inp w-full p-1 text-right"></div></div></div>`;
+        const isUsd = stk.currency === "USD" || (!stk.ticker.endsWith(".TW") && !stk.ticker.endsWith(".TWO") && /^[A-Z]/.test(stk.ticker));
+        const curSym = isUsd ? "US$" : "$";
+        const shares = Number(stk.shares) || 0;
+        const cost = Number(stk.cost) || 0;
+        const price = Number(stk.price) || 0;
+        const avgCost = shares > 0 ? (cost / shares) : 0;
+        const mktVal = price * shares;
+        box.innerHTML += `
+          <div class="p-2.5 rounded-xl bg-slate-800/40 border space-y-1.5">
+            <div class="flex justify-between items-center gap-2 font-bold">
+              <span class="truncate">${window.esc(stk.name || stk.ticker)} (${window.esc(stk.ticker)}) · ${window.esc(stk.account)}</span>
+              <div class="flex items-center gap-2 shrink-0">
+                <button type="button" data-qidx="${idx}" class="quote-stk text-cyan-400 text-[11px] font-bold">抓報價</button>
+                <button type="button" data-midx="${idx}" class="merge-stk text-amber-400 text-[11px] font-bold">＋加碼</button>
+                <button type="button" data-sidx="${idx}" class="del-stk text-rose-400 text-[11px] font-bold">刪除</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <div><span class="text-xs text-slate-400">現價 (${isUsd ? "USD" : "TWD"})</span><input type="number" inputmode="decimal" step="any" data-sidx="${idx}" data-f="price" value="${price}" class="stk-inp w-full p-1.5 text-right"></div>
+              <div><span class="text-xs text-slate-400">持有股數</span><input type="number" inputmode="decimal" step="any" data-sidx="${idx}" data-f="shares" value="${shares}" class="stk-inp w-full p-1.5 text-right"></div>
+              <div><span class="text-xs text-slate-400">總成本 (${isUsd ? "USD" : "TWD"})</span><input type="number" inputmode="decimal" step="any" data-sidx="${idx}" data-f="cost" value="${cost}" class="stk-inp w-full p-1.5 text-right"></div>
+            </div>
+            <div class="flex justify-between text-[11px] text-slate-400 pt-0.5">
+              <span>均價：${shares > 0 ? curSym + avgCost.toFixed(2) : "—"}</span>
+              <span>市值：${curSym}${Math.round(mktVal).toLocaleString()}</span>
+            </div>
+          </div>`;
       });
-      document.getElementById("calc-stock-summary").textContent = `合計現值：$${Math.round(totVal).toLocaleString()} · 合計成本：$${Math.round(totCost).toLocaleString()}`;
-      box.querySelectorAll(".stk-inp").forEach(inp => inp.addEventListener("input", () => { list[parseInt(inp.dataset.sidx, 10)][inp.dataset.f] = parseFloat(inp.value) || 0; renderStockList(monthStr); }));
-      box.querySelectorAll(".del-stk").forEach(btn => btn.addEventListener("click", async () => { list.splice(parseInt(btn.dataset.sidx, 10), 1); await savePreferences(); renderStockList(monthStr); }));
+      updateStockSummaryOnly(monthStr);
+
+      box.querySelectorAll(".stk-inp").forEach(inp => inp.addEventListener("input", () => {
+        const idx = parseInt(inp.dataset.sidx, 10);
+        list[idx][inp.dataset.f] = parseFloat(inp.value) || 0;
+        updateStockSummaryOnly(monthStr);
+        const card = inp.closest(".p-2\.5");
+        if (card) {
+          const stk = list[idx];
+          const isUsd = stk.currency === "USD" || (!stk.ticker.endsWith(".TW") && !stk.ticker.endsWith(".TWO") && /^[A-Z]/.test(stk.ticker));
+          const curSym = isUsd ? "US$" : "$";
+          const s = Number(stk.shares) || 0, c = Number(stk.cost) || 0, p = Number(stk.price) || 0;
+          const spans = card.querySelectorAll(".flex.justify-between.text-\[11px\] span");
+          if (spans[0]) spans[0].textContent = `均價：${s > 0 ? curSym + (c / s).toFixed(2) : "—"}`;
+          if (spans[1]) spans[1].textContent = `市值：${curSym}${Math.round(p * s).toLocaleString()}`;
+        }
+      }));
+
+      box.querySelectorAll(".quote-stk").forEach(btn => btn.addEventListener("click", async () => {
+        const idx = parseInt(btn.dataset.qidx, 10);
+        const stk = list[idx];
+        if (!stk) return;
+        btn.disabled = true; btn.textContent = "查詢中...";
+        const q = await fetchStockQuoteFromGas(stk.ticker);
+        btn.disabled = false; btn.textContent = "抓報價";
+        if (q) {
+          stk.ticker = q.ticker || stk.ticker;
+          stk.name = q.name || stk.name;
+          if (q.price > 0) stk.price = q.price;
+          stk.currency = q.currency || stk.currency;
+          await savePreferences();
+          renderStockList(monthStr);
+          window.showToast(`已更新 ${stk.name} 現價 ${stk.price}`);
+        } else {
+          window.showToast("無法自動取得報價（請確認 GAS 網址或直接手動輸入現價）", true);
+        }
+      }));
+
+      box.querySelectorAll(".merge-stk").forEach(btn => btn.addEventListener("click", async () => {
+        const idx = parseInt(btn.dataset.midx, 10);
+        const stk = list[idx];
+        if (!stk) return;
+        const addSharesRaw = prompt(`【${stk.name || stk.ticker}】分批買進加碼
+請輸入本次新增買進股數：`, "");
+        if (addSharesRaw === null) return;
+        const addShares = parseFloat(addSharesRaw);
+        if (isNaN(addShares) || addShares <= 0) return window.showToast("請輸入大於 0 的股數", true);
+        const addCostRaw = prompt(`請輸入本次買進總成本（含手續費）：`, "");
+        if (addCostRaw === null) return;
+        const addCost = parseFloat(addCostRaw) || 0;
+        stk.shares = Math.round(((Number(stk.shares) || 0) + addShares) * 10000) / 10000;
+        stk.cost = Math.round(((Number(stk.cost) || 0) + addCost) * 100) / 100;
+        await savePreferences();
+        renderStockList(monthStr);
+        window.showToast(`已併入 ${stk.name || stk.ticker}（累計 ${stk.shares} 股）`);
+      }));
+
+      box.querySelectorAll(".del-stk").forEach(btn => btn.addEventListener("click", async () => {
+        list.splice(parseInt(btn.dataset.sidx, 10), 1);
+        await savePreferences();
+        renderStockList(monthStr);
+      }));
     }
+
+    document.getElementById("btn-refresh-all-stocks")?.addEventListener("click", async () => {
+      const monthStr = selectMonth.options[selectMonth.selectedIndex]?.text || "";
+      const list = portfolioByMonth[monthStr] || [];
+      if (!list.length) return window.showToast("目前沒有持股項目", true);
+      if (!userProfile.gasUrl || !userProfile.gasUrl.startsWith("https://script.google.com")) {
+        return window.showToast("尚未設定個人 GAS 網址，無法自動抓報價", true);
+      }
+      const btn = document.getElementById("btn-refresh-all-stocks");
+      btn.disabled = true; btn.textContent = "更新中...";
+      let ok = 0;
+      for (const stk of list) {
+        const q = await fetchStockQuoteFromGas(stk.ticker);
+        if (q) {
+          stk.ticker = q.ticker || stk.ticker;
+          stk.name = q.name || stk.name;
+          if (q.price > 0) stk.price = q.price;
+          stk.currency = q.currency || stk.currency;
+          ok++;
+        }
+      }
+      btn.disabled = false; btn.textContent = "↻ 更新全部報價";
+      await savePreferences();
+      renderStockList(monthStr);
+      window.showToast(ok ? `已更新 ${ok} / ${list.length} 檔報價` : "未取得新報價，請檢查 GAS 設定", !ok);
+    });
+
     document.getElementById("btn-add-stock-item").addEventListener("click", async () => {
       const monthStr = selectMonth.options[selectMonth.selectedIndex]?.text || "";
       const raw = document.getElementById("new-stock-ticker").value.trim().toUpperCase();
       const acc = document.getElementById("new-stock-target-acc").value;
       if (!raw) return;
-      let ticker = raw;
-      if (!ticker.includes(".TW") && !ticker.includes(".TWO")) ticker = (/[A-Z]$/.test(ticker) && ticker.startsWith("00")) ? ticker + ".TWO" : ticker + ".TW";
-      let name = ticker, price = 0;
-      if (userProfile.gasUrl && userProfile.gasUrl.startsWith("https://script.google.com") && navigator.onLine) {
-        try {
-          const idTok = await currentUser.getIdToken();
-          const res = await fetch(userProfile.gasUrl, {
-            method: "POST",
-            headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body: JSON.stringify({ action: "queryStock", ticker, idToken: idTok })
-          });
-          const json = await res.json();
-          if (json.status === "success") { name = json.name || ticker; price = json.price || 0; }
-        } catch (e) {}
-      }
+      const ticker = normalizeStockTicker(raw);
       if (!portfolioByMonth[monthStr]) portfolioByMonth[monthStr] = [];
-      portfolioByMonth[monthStr].push({ ticker, name, account: acc, price, shares: 0, cost: 0 });
+      const list = portfolioByMonth[monthStr];
+
+      // 檢查同帳戶是否已有相同代號（含 .TW / .TWO 變體）
+      const baseCode = ticker.replace(/\.(TW|TWO)$/, "");
+      const existing = list.find(x => x.account === acc && x.ticker.replace(/\.(TW|TWO)$/, "") === baseCode);
+      if (existing) {
+        document.getElementById("new-stock-ticker").value = "";
+        const addSharesRaw = prompt(`「${existing.name || existing.ticker}」已在 ${acc} 清單中！
+要併入分批買進嗎？請輸入本次新增股數（取消則不變動）：`, "");
+        if (addSharesRaw === null) return;
+        const addShares = parseFloat(addSharesRaw);
+        if (isNaN(addShares) || addShares <= 0) return window.showToast("請輸入大於 0 的股數", true);
+        const addCostRaw = prompt(`請輸入本次買進總成本：`, "");
+        if (addCostRaw === null) return;
+        const addCost = parseFloat(addCostRaw) || 0;
+        existing.shares = Math.round(((Number(existing.shares) || 0) + addShares) * 10000) / 10000;
+        existing.cost = Math.round(((Number(existing.cost) || 0) + addCost) * 100) / 100;
+        await savePreferences();
+        renderStockList(monthStr);
+        return window.showToast(`已併入既有持股「${existing.name || existing.ticker}」`);
+      }
+
+      const btn = document.getElementById("btn-add-stock-item");
+      btn.disabled = true; btn.textContent = "查詢中...";
+      const isTw = ticker.endsWith(".TW") || ticker.endsWith(".TWO");
+      let finalTicker = ticker, name = ticker, price = 0, currency = isTw ? "TWD" : "USD";
+      const q = await fetchStockQuoteFromGas(ticker);
+      if (q) {
+        finalTicker = q.ticker || ticker;
+        name = q.name || ticker;
+        price = q.price || 0;
+        currency = q.currency || currency;
+      }
+      btn.disabled = false; btn.textContent = "新增";
+      list.push({ ticker: finalTicker, name, account: acc, currency, price, shares: 0, cost: 0 });
       document.getElementById("new-stock-ticker").value = "";
-      await savePreferences(); renderStockList(monthStr);
+      await savePreferences();
+      renderStockList(monthStr);
+      if (q && price > 0) window.showToast(`已帶入 ${name}（現價 ${price}）`);
     });
+
     document.getElementById("btn-apply-stocks").addEventListener("click", async () => {
       const mIdx = parseInt(selectMonth.value || "0", 10);
       const monthStr = selectMonth.options[selectMonth.selectedIndex]?.text || "";
       const list = portfolioByMonth[monthStr] || [];
       const sumByAcc = {};
-      let totCost = 0;
-      list.forEach(s => {
-        const v = (Number(s.price) || 0) * (Number(s.shares) || 0);
-        totCost += Number(s.cost) || 0;
-        const accKey = s.account || "證券";
-        sumByAcc[accKey] = (sumByAcc[accKey] || 0) + v;
-      });
+      let totCostTwd = 0;
       const accs = globalData?.assets?.accounts || [];
+      list.forEach(s => {
+        const isUsd = s.currency === "USD" || (!s.ticker.endsWith(".TW") && !s.ticker.endsWith(".TWO") && /^[A-Z]/.test(s.ticker));
+        const rate = isUsd ? (forexRates.USD || 32.2) : 1;
+        const vNative = (Number(s.price) || 0) * (Number(s.shares) || 0);
+        const accObj = accs.find(a => a.name === s.account);
+        const accIsUsd = accObj && detectAccountCurrency(accObj) === "USD";
+        const vForAcc = accIsUsd ? vNative : (vNative * rate);
+        totCostTwd += (Number(s.cost) || 0) * rate;
+        const accKey = s.account || "證券";
+        sumByAcc[accKey] = (sumByAcc[accKey] || 0) + vForAcc;
+      });
       accs.forEach(a => {
         if (sumByAcc[a.name] !== undefined) a.values[mIdx] = Math.round(sumByAcc[a.name]);
       });
       if (!globalData.salary) globalData.salary = {};
       if (!globalData.salary.investCost) globalData.salary.investCost = [];
-      globalData.salary.investCost[mIdx] = Math.round(totCost);
+      globalData.salary.investCost[mIdx] = Math.round(totCostTwd);
       await savePreferences(); await saveOverviewCloud();
       document.getElementById("stock-modal").classList.add("hidden");
       renderAll(); window.showToast("已寫入當月證券現值與成本");
@@ -3553,6 +3853,30 @@
     })();
   </script>
 
+    <script>
+    /* ---- 數值輸入框：預設為 0 時點擊自動清空方便直接輸入，留空離開自動補回 0 ---- */
+    (function () {
+      document.addEventListener("focusin", function (e) {
+        var el = e.target;
+        if (!el || el.tagName !== "INPUT" || el.type !== "number" || el.readOnly) return;
+        var raw = String(el.value || "").trim();
+        if (raw === "0" || raw === "0.0" || raw === "0.00") {
+          el.dataset.wasZero = "1";
+          el.value = "";
+        } else if (raw !== "") {
+          try { el.select(); } catch (err) {}
+        }
+      }, true);
+      document.addEventListener("focusout", function (e) {
+        var el = e.target;
+        if (!el || el.tagName !== "INPUT" || el.type !== "number" || el.readOnly) return;
+        if (String(el.value || "").trim() === "" && el.dataset.wasZero === "1") {
+          el.value = "0";
+        }
+        delete el.dataset.wasZero;
+      }, true);
+    })();
+  </script>
   <script type="module" src="./stage3-addons.js?v=24"></script>
   <script type="module" src="./quick-entry.js?v=21"></script>
   <script type="module" src="./features.js?v=3"></script>

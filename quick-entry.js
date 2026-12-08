@@ -742,7 +742,17 @@ function patchLedgerAndBalances() {
 
     const s = state.globalData?.salary || {};
     const port = state.portfolioByMonth?.[monthStr] || [];
-    let secCost = port.reduce((sum, x) => sum + (Number(x.cost) || 0), 0);
+    let portMktTwd = 0;
+    let secCost = 0;
+    port.forEach(x => {
+      const isUsd = x.currency === "USD" || (!String(x.ticker || "").endsWith(".TW") && !String(x.ticker || "").endsWith(".TWO") && /^[A-Z]/.test(String(x.ticker || "")));
+      const rate = isUsd ? (fxRates.USD || 32.2) : 1;
+      portMktTwd += (Number(x.price) || 0) * (Number(x.shares) || 0) * rate;
+      secCost += (Number(x.cost) || 0) * rate;
+    });
+    if (port.length > 0 && portMktTwd > 0 && secMkt === 0) {
+      secMkt = portMktTwd;
+    }
     if (!secCost) secCost = Number(s.investCost?.[mIdx] || 0);
 
     const mktEl = document.getElementById("txt-net-worth-market");
