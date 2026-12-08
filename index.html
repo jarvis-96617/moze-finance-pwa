@@ -327,6 +327,43 @@
       #assets-list { display:block; column-count:3; column-gap:12px; }
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
+  
+    /* 薪資分配緊湊單列與貸款/訂閱卡片樣式 */
+    .sal-compact-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) 74px minmax(0, 1fr) auto;
+      gap: 6px;
+      align-items: center;
+      padding: 6px 8px;
+      border-radius: 12px;
+      background: var(--slate-bg);
+      border: 1px solid var(--line);
+    }
+    .sal-compact-row.sal-add { border-left: 3px solid var(--green); }
+    .sal-compact-row.sal-deduct { border-left: 3px solid var(--red); }
+    .sal-compact-row.sal-alloc { border-left: 3px solid var(--accent); }
+    .sal-compact-row input, .sal-compact-row select {
+      padding: 5px 6px !important;
+      font-size: 12px !important;
+      min-height: 32px !important;
+    }
+    .sal-compact-row .sal-amt-inp { text-align: right; font-weight: 700; }
+    .asset-swipe-wrap { position: relative; overflow: hidden; border-radius: 12px; }
+    .asset-swipe-bg {
+      position: absolute; inset: 0; z-index: 1;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 10px;
+      background: color-mix(in srgb, var(--amber) 18%, var(--glass-strong));
+      opacity: 0; transition: opacity .15s ease;
+    }
+    .asset-swipe-wrap.swiping .asset-swipe-bg { opacity: 1; }
+    .asset-swipe-fg {
+      position: relative; z-index: 2;
+      background: var(--glass-flat);
+      transition: transform .18s ease;
+      touch-action: pan-y;
+    }
+
   </style>
   <link rel="stylesheet" href="modern-theme.css?v=15">
   <link rel="stylesheet" href="themes.css?v=3">
@@ -689,8 +726,12 @@
         <div id="sub-luna" class="asset-sub-panel hidden space-y-2">
           <div class="flex items-center justify-between gap-2">
             <span class="text-[11px] text-slate-400">專戶獨立計算，不列入淨資產加總</span>
-            <button id="btn-add-fund-account" type="button" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold shrink-0">+ 新增專戶</button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button id="btn-add-loan-modal" type="button" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">+ 新增貸款</button>
+              <button id="btn-add-fund-account" type="button" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">+ 新增專戶</button>
+            </div>
           </div>
+          <div id="loans-list" class="space-y-2"></div>
           <div id="pet-fund-card" class="glass-card p-3 space-y-2">
             <div class="flex justify-between items-start gap-2">
               <div class="min-w-0"><h3 class="text-base font-bold truncate" id="txt-pet-fund-title">寵物專用基金</h3><p class="text-xs text-slate-400 truncate" id="txt-pet-fund-acc">專用基金帳戶</p></div>
@@ -1272,6 +1313,34 @@
     let portfolioByMonth = {};
     let categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
     let projects = [];
+
+    let subscriptions = [];
+    let loans = [];
+    window.__getSubReminders = function () {
+      const nowD = new Date();
+      const dayNow = nowD.getDate();
+      const out = [];
+      (subscriptions || []).forEach((sub, idx) => {
+        if (sub.splitType !== "shared") return;
+        const people = Math.max(2, parseInt(sub.people || "2", 10));
+        const baseAmt = Number(sub.amount) || 0;
+        const monthlyTotal = sub.cycle === "yearly" ? (baseAmt / 12) : baseAmt;
+        const perShare = Math.round(monthlyTotal / people);
+        const collectAmt = Math.max(0, Math.round(monthlyTotal) - perShare);
+        const rDay = parseInt(sub.remindDay || "0", 10);
+        const nearDue = !rDay || Math.abs(rDay - dayNow) <= 3;
+        if (collectAmt > 0 && nearDue) {
+          out.push({
+            id: `sub:${idx}:${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, "0")}:${sub.name}`,
+            title: `訂閱收款：${sub.name}`,
+            sub: `${sub.who || "分攤成員"}（${sub.interval || (rDay ? "每月 " + rDay + " 號" : "當期")}）· 應收 $${collectAmt.toLocaleString()}`,
+            amt: collectAmt
+          });
+        }
+      });
+      return out;
+    };
+
     let presetCombos = [];
     let sharedBooks = [];
     let activeBookId = "personal";
@@ -2041,6 +2110,8 @@
           if (d.portfolioByMonth) portfolioByMonth = d.portfolioByMonth;
           if (d.categories && Object.keys(d.categories).length) categories = d.categories;
           if (Array.isArray(d.projects)) projects = d.projects;
+          if (Array.isArray(d.subscriptions)) subscriptions = d.subscriptions;
+          if (Array.isArray(d.loans)) loans = d.loans;
           if (Array.isArray(d.presetCombos)) presetCombos = d.presetCombos;
         }
       } catch (e) {}
@@ -2092,7 +2163,7 @@
 
     async function savePreferences() {
       if (!currentUser) return;
-      const payload = { hiddenAccounts, portfolioByMonth, categories, projects, presetCombos };
+      const payload = { hiddenAccounts, portfolioByMonth, categories, projects, presetCombos, subscriptions, loans };
       await setDoc(doc(db, "users", currentUser.uid, "settings", "preferences"), payload, { merge: true });
     }
 
@@ -2206,7 +2277,10 @@
           const shown = it.type === "deduct" ? -v : v;
           txt = (shown > 0 ? "+" : shown < 0 ? "−" : "") + fmtSalaryNum(Math.abs(shown));
         }
-        return `<div class="sal-row sal-${it.type}"><span class="sal-tag">${SALARY_TYPES[it.type].label}</span><span class="sal-name">${window.esc(it.name)}</span><span class="sal-amt">${txt}</span></div>`;
+        const subBtn = it.id === "subscription"
+          ? ` <button type="button" id="btn-open-sub-mgr" class="ml-1.5 px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 text-[10px] font-bold">明細/分攤</button>`
+          : "";
+        return `<div class="sal-row sal-${it.type}"><span class="sal-tag">${SALARY_TYPES[it.type].label}</span><span class="sal-name">${window.esc(it.name)}${subBtn}</span><span class="sal-amt">${txt}</span></div>`;
       };
       const inc = items.filter(i => i.type !== "alloc");
       const alloc = items.filter(i => i.type === "alloc");
@@ -2245,17 +2319,16 @@
       const hidden = salDraft.items.filter(i => i.hidden);
       const typeOpts = (cur) => Object.keys(SALARY_TYPES).map(k => `<option value="${k}" ${k === cur ? "selected" : ""}>${SALARY_TYPES[k].label}</option>`).join("");
       document.getElementById("salary-edit-list").innerHTML = visible.map(it => {
-        const v = salDraft.vals[it.id] || 0;
+        const rawV = Number(salDraft.vals[it.id]) || 0;
+        const v = Math.round(rawV * 100) / 100;
         return `
-        <div class="sal-edit-row sal-${it.type}" data-id="${window.esc(it.id)}">
-          <div class="flex gap-1.5">
-            <input type="text" class="sal-name-inp flex-1 min-w-0 p-2" maxlength="20" placeholder="項目名稱，例如：獎金、勞健保、車貸" value="${window.esc(it.name)}">
-            <select class="sal-type-sel p-2" aria-label="項目類型">${typeOpts(it.type)}</select>
-          </div>
-          <div class="flex gap-1.5 mt-1.5">
-            <input type="number" inputmode="decimal" class="sal-amt-inp flex-1 min-w-0 p-2" placeholder="0" value="${v === 0 ? "" : v}">
-            <button type="button" class="sal-hide-btn btn-secondary px-3 rounded-lg font-semibold" data-id="${window.esc(it.id)}">隱藏</button>
-            ${it.builtin ? "" : `<button type="button" class="sal-del-btn btn-secondary px-3 rounded-lg font-semibold text-rose-400" data-id="${window.esc(it.id)}">刪除</button>`}
+        <div class="sal-compact-row sal-${it.type}" data-id="${window.esc(it.id)}">
+          <input type="text" class="sal-name-inp w-full min-w-0" maxlength="20" placeholder="項目名稱" value="${window.esc(it.name)}">
+          <select class="sal-type-sel w-full min-w-0" aria-label="項目類型">${typeOpts(it.type)}</select>
+          <input type="number" inputmode="decimal" step="any" class="sal-amt-inp w-full min-w-0" placeholder="0" value="${v === 0 ? "0" : v}">
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" class="sal-hide-btn btn-secondary px-2 py-1 rounded-lg text-[11px] font-semibold" data-id="${window.esc(it.id)}">隱藏</button>
+            ${it.builtin ? "" : `<button type="button" class="sal-del-btn btn-secondary px-1.5 py-1 rounded-lg text-[11px] font-semibold text-rose-400" data-id="${window.esc(it.id)}">×</button>`}
           </div>
         </div>`;
       }).join("") || '<div class="text-slate-400 py-2 text-center">目前沒有項目，請按下方「＋ 新增項目」。</div>';
@@ -2750,6 +2823,7 @@
       }
 
       renderCustomFunds();
+    renderLoansList();
 
       if (window.lucide) lucide.createIcons();
       notifyRender();
@@ -3609,6 +3683,231 @@
       renderAll(); window.showToast("已寫入當月證券現值與成本");
     });
 
+
+    function renderLoansList() {
+      const box = document.getElementById("loans-list");
+      if (!box) return;
+      if (!loans.length) { box.innerHTML = ""; return; }
+      box.innerHTML = loans.map((ln, idx) => {
+        const total = Math.max(1, Number(ln.total) || 1);
+        const paidAmt = Math.max(0, Number(ln.paidAmount) || 0);
+        const remain = Math.max(0, Math.round(total - paidAmt));
+        const pct = Math.min(100, Math.max(0, Math.round((paidAmt / total) * 100)));
+        const mPmt = Math.round(Number(ln.monthlyPayment) || 0);
+        const rate = Number(ln.rate) || 0;
+        const pMonths = parseInt(ln.paidMonths || "0", 10) || 0;
+        const tMonths = parseInt(ln.months || "0", 10) || 0;
+        return `
+          <div class="glass-card p-3 space-y-2 text-xs">
+            <div class="flex justify-between items-start gap-2">
+              <div class="min-w-0">
+                <div class="font-bold text-sm truncate">${window.esc(ln.name)} <span class="text-[11px] text-amber-400">年息 ${rate}%</span></div>
+                <div class="text-[11px] text-slate-400 truncate">扣款戶：${window.esc(ln.account || "未指定")}${ln.payDay ? " · 每月 " + ln.payDay + " 號" : ""}${tMonths ? ` · ${pMonths}/${tMonths} 期` : ""}</div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="text-base font-extrabold text-rose-400">剩 $${remain.toLocaleString()}</div>
+                <div class="text-[10px] text-slate-400">總額 $${Math.round(total).toLocaleString()}</div>
+              </div>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-slate-700/40 overflow-hidden">
+              <div class="h-full bg-emerald-500" style="width:${pct}%"></div>
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-400">
+              <span>已還本金 $${Math.round(paidAmt).toLocaleString()}（${pct}%）</span>
+              <span>月還款 $${mPmt.toLocaleString()}</span>
+            </div>
+            <div class="flex gap-1.5 pt-1">
+              <button type="button" data-ln-pay="${idx}" class="flex-1 py-1.5 rounded-xl btn-primary font-bold">記錄本期還款</button>
+              <button type="button" data-ln-edit="${idx}" class="px-2.5 py-1.5 rounded-xl btn-secondary font-bold">編輯</button>
+              <button type="button" data-ln-del="${idx}" class="px-2.5 py-1.5 rounded-xl btn-secondary text-rose-400 font-bold">刪除</button>
+            </div>
+          </div>`;
+      }).join("");
+
+      box.querySelectorAll("[data-ln-pay]").forEach(btn => btn.addEventListener("click", async () => {
+        const idx = parseInt(btn.dataset.lnPay, 10);
+        const ln = loans[idx]; if (!ln) return;
+        const defPmt = Math.round(Number(ln.monthlyPayment) || 0);
+        const inp = prompt(`【${ln.name}】記錄本期還款本金（NT$）：`, String(defPmt || ""));
+        if (inp === null) return;
+        const addPaid = parseFloat(inp);
+        if (isNaN(addPaid) || addPaid <= 0) return window.showToast("請輸入大於 0 的還款金額", true);
+        ln.paidAmount = Math.min(Number(ln.total) || Infinity, (Number(ln.paidAmount) || 0) + addPaid);
+        ln.paidMonths = (parseInt(ln.paidMonths || "0", 10) || 0) + 1;
+        await savePreferences();
+        renderLoansList();
+        window.showToast(`已記錄 ${ln.name} 還款 NT$ ${Math.round(addPaid).toLocaleString()}`);
+      }));
+
+      box.querySelectorAll("[data-ln-edit]").forEach(btn => btn.addEventListener("click", () => {
+        openLoanModal(parseInt(btn.dataset.lnEdit, 10));
+      }));
+
+      box.querySelectorAll("[data-ln-del]").forEach(btn => btn.addEventListener("click", async () => {
+        const idx = parseInt(btn.dataset.lnDel, 10);
+        if (!confirm(`確定刪除貸款「${loans[idx]?.name || ""}」？`)) return;
+        loans.splice(idx, 1);
+        await savePreferences();
+        renderLoansList();
+        window.showToast("已刪除貸款");
+      }));
+    }
+
+    function openLoanModal(editIdx = -1) {
+      const ln = editIdx >= 0 ? loans[editIdx] : null;
+      const accs = (globalData?.assets?.accounts || []).filter(a => !hiddenAccounts.includes(a.name));
+      const defAcc = ln?.account || findMortgageAccount(accs)?.name || accs[0]?.name || "";
+      document.getElementById("loan-modal-title").textContent = ln ? `編輯貸款：${ln.name}` : "新增貸款追蹤";
+      document.getElementById("ln-name").value = ln?.name || "";
+      document.getElementById("ln-acc").innerHTML = `<option value="">（不綁定帳戶）</option>` + accs.map(a => `<option value="${window.esc(a.name)}" ${a.name === defAcc ? "selected" : ""}>${window.esc(a.name)}</option>`).join("");
+      document.getElementById("ln-total").value = ln?.total ?? 0;
+      document.getElementById("ln-rate").value = ln?.rate ?? 2.185;
+      document.getElementById("ln-months").value = ln?.months ?? 360;
+      document.getElementById("ln-paid-months").value = ln?.paidMonths ?? 0;
+      document.getElementById("ln-pay-day").value = ln?.payDay ?? 15;
+      document.getElementById("ln-monthly").value = ln?.monthlyPayment ?? 0;
+      document.getElementById("ln-paid-amt").value = ln?.paidAmount ?? 0;
+      document.getElementById("btn-save-loan").dataset.editIdx = String(editIdx);
+      document.getElementById("loan-modal").classList.remove("hidden");
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    document.getElementById("btn-add-loan-modal")?.addEventListener("click", () => openLoanModal(-1));
+    document.getElementById("btn-ln-auto-pmt")?.addEventListener("click", () => {
+      const P = parseFloat(document.getElementById("ln-total").value) || 0;
+      const r = (parseFloat(document.getElementById("ln-rate").value) || 0) / 100 / 12;
+      const n = parseInt(document.getElementById("ln-months").value, 10) || 0;
+      if (P > 0 && n > 0) {
+        const pmt = r > 0 ? (P * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1) : (P / n);
+        document.getElementById("ln-monthly").value = Math.round(pmt);
+        window.showToast(`已試算每月本息約 NT$ ${Math.round(pmt).toLocaleString()}`);
+      }
+    });
+    document.getElementById("btn-save-loan")?.addEventListener("click", async (e) => {
+      const name = document.getElementById("ln-name").value.trim();
+      const total = parseFloat(document.getElementById("ln-total").value) || 0;
+      if (!name || total <= 0) return window.showToast("請填寫貸款名稱與大於 0 的貸款總額", true);
+      const rec = {
+        name,
+        account: document.getElementById("ln-acc").value || "",
+        total,
+        rate: parseFloat(document.getElementById("ln-rate").value) || 0,
+        months: parseInt(document.getElementById("ln-months").value, 10) || 0,
+        paidMonths: parseInt(document.getElementById("ln-paid-months").value, 10) || 0,
+        payDay: parseInt(document.getElementById("ln-pay-day").value, 10) || 0,
+        monthlyPayment: parseFloat(document.getElementById("ln-monthly").value) || 0,
+        paidAmount: parseFloat(document.getElementById("ln-paid-amt").value) || 0
+      };
+      const editIdx = parseInt(e.currentTarget.dataset.editIdx || "-1", 10);
+      if (editIdx >= 0 && loans[editIdx]) loans[editIdx] = rec;
+      else loans.push(rec);
+      await savePreferences();
+      document.getElementById("loan-modal").classList.add("hidden");
+      renderLoansList();
+      window.showToast("已儲存貸款設定");
+    });
+
+    function calcSubMonthlyShare(sub) {
+      const amt = Math.max(0, Number(sub.amount) || 0);
+      const monthlyRaw = sub.cycle === "yearly" ? (amt / 12) : amt;
+      if (sub.splitType === "shared") {
+        const people = Math.max(2, parseInt(sub.people || "2", 10));
+        return Math.round((monthlyRaw / people) * 100) / 100;
+      }
+      return Math.round(monthlyRaw * 100) / 100;
+    }
+
+    function renderSubscriptionsList() {
+      const box = document.getElementById("sub-items-list");
+      const sumEl = document.getElementById("sub-calc-summary");
+      if (!box) return;
+      let totalPersonalMonthly = 0;
+      if (!subscriptions.length) {
+        box.innerHTML = `<div class="text-slate-400 text-center py-3">尚未新增訂閱項目，可在上方新增。</div>`;
+      } else {
+        box.innerHTML = subscriptions.map((sub, idx) => {
+          const myShare = calcSubMonthlyShare(sub);
+          totalPersonalMonthly += myShare;
+          const cycleTxt = sub.cycle === "yearly" ? `年付 $${Number(sub.amount || 0).toLocaleString()}` : `月付 $${Number(sub.amount || 0).toLocaleString()}`;
+          const splitTxt = sub.splitType === "shared"
+            ? `${sub.people || 2} 人平分${sub.who ? "（" + sub.who + "）" : ""}`
+            : "個人付費";
+          return `
+            <div class="p-2.5 rounded-xl bg-slate-800/40 border space-y-1">
+              <div class="flex justify-between items-center gap-2">
+                <div class="font-bold text-sm truncate">${window.esc(sub.name)}</div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <span class="font-extrabold text-cyan-400">每月 $${myShare.toLocaleString()}</span>
+                  <button type="button" data-sub-del="${idx}" class="text-rose-400 font-bold text-[11px]">刪除</button>
+                </div>
+              </div>
+              <div class="text-[11px] text-slate-400">${cycleTxt} · ${splitTxt}${sub.interval ? " · 區間：" + window.esc(sub.interval) : ""}${sub.remindDay ? " · 每月 " + sub.remindDay + " 號提醒收款" : ""}</div>
+            </div>`;
+        }).join("");
+      }
+      if (sumEl) {
+        sumEl.textContent = `訂閱共 ${subscriptions.length} 項 · 您每月個人分攤合計：NT$ ${Math.round(totalPersonalMonthly).toLocaleString()}`;
+      }
+      box.querySelectorAll("[data-sub-del]").forEach(btn => btn.addEventListener("click", async () => {
+        subscriptions.splice(parseInt(btn.dataset.subDel, 10), 1);
+        await savePreferences();
+        renderSubscriptionsList();
+      }));
+    }
+
+    function openSubscriptionManager() {
+      document.getElementById("sub-shared-opts")?.classList.toggle("hidden", document.getElementById("sub-item-split")?.value !== "shared");
+      renderSubscriptionsList();
+      document.getElementById("sub-manager-modal").classList.remove("hidden");
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    document.addEventListener("click", (e) => {
+      if (e.target && e.target.id === "btn-open-sub-mgr") {
+        openSubscriptionManager();
+      }
+    });
+    document.getElementById("sub-item-split")?.addEventListener("change", (e) => {
+      document.getElementById("sub-shared-opts")?.classList.toggle("hidden", e.target.value !== "shared");
+    });
+    document.getElementById("btn-add-sub-item")?.addEventListener("click", async () => {
+      const name = document.getElementById("sub-item-name").value.trim();
+      const amount = parseFloat(document.getElementById("sub-item-amt").value) || 0;
+      if (!name || amount <= 0) return window.showToast("請輸入訂閱名稱與大於 0 的金額", true);
+      subscriptions.push({
+        name,
+        amount,
+        cycle: document.getElementById("sub-item-cycle").value || "monthly",
+        splitType: document.getElementById("sub-item-split").value || "personal",
+        people: parseInt(document.getElementById("sub-item-people").value, 10) || 2,
+        who: document.getElementById("sub-item-who").value.trim(),
+        interval: document.getElementById("sub-item-interval").value.trim(),
+        remindDay: parseInt(document.getElementById("sub-item-remind-day").value, 10) || 0
+      });
+      document.getElementById("sub-item-name").value = "";
+      document.getElementById("sub-item-amt").value = "0";
+      document.getElementById("sub-item-interval").value = "";
+      document.getElementById("sub-item-remind-day").value = "";
+      await savePreferences();
+      renderSubscriptionsList();
+      window.showToast("已加入訂閱項目");
+    });
+    document.getElementById("btn-apply-sub-to-salary")?.addEventListener("click", async () => {
+      const mIdx = parseInt(selectMonth.value || "0", 10);
+      const totalSub = subscriptions.reduce((s, x) => s + calcSubMonthlyShare(x), 0);
+      if (!globalData.salary) globalData.salary = {};
+      if (!Array.isArray(globalData.salary.subscription)) globalData.salary.subscription = [];
+      const n = (globalData.assets?.months || []).length;
+      while (globalData.salary.subscription.length < n) globalData.salary.subscription.push(0);
+      globalData.salary.subscription[mIdx] = Math.round(totalSub);
+      syncSalaryTotals(mIdx);
+      await savePreferences();
+      await saveOverviewCloud();
+      document.getElementById("sub-manager-modal").classList.add("hidden");
+      renderAll();
+      window.showToast(`已將每月訂閱分攤 NT$ ${Math.round(totalSub).toLocaleString()} 套用至薪資分配`);
+    });
+
     (function () {
       var btn = document.getElementById("btn-theme"); if (!btn) return;
       var KEY = "themeMode", order = ["auto", "light", "dark", "time"],
@@ -3628,6 +3927,88 @@
       render();
     })();
   </script>
+
+
+  <!-- 訂閱項目與分攤收款管理彈窗 -->
+  <div id="sub-manager-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-sheet w-full max-w-lg p-5 pb-0 space-y-3 max-h-[90vh] overflow-y-auto text-xs">
+      <div class="flex justify-between items-center border-b pb-2.5">
+        <h3 class="text-base font-bold">訂閱費用・分攤與收款提醒</h3>
+        <button aria-label="關閉視窗" onclick="document.getElementById('sub-manager-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div class="p-3 rounded-2xl bg-slate-800/40 border space-y-2">
+        <div class="font-bold text-cyan-400">新增訂閱項目</div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><span class="text-slate-400 block mb-0.5">訂閱名稱</span><input type="text" id="sub-item-name" class="w-full p-2" placeholder="例：Netflix、iCloud"></div>
+          <div><span class="text-slate-400 block mb-0.5">帳單總金額</span><input type="number" inputmode="decimal" id="sub-item-amt" class="w-full p-2" value="0"></div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <span class="text-slate-400 block mb-0.5">付費週期</span>
+            <select id="sub-item-cycle" class="w-full p-2">
+              <option value="monthly">月付費</option>
+              <option value="yearly">年付費（自動折算每月）</option>
+            </select>
+          </div>
+          <div>
+            <span class="text-slate-400 block mb-0.5">分攤方式</span>
+            <select id="sub-item-split" class="w-full p-2">
+              <option value="personal">個人付費（1 人）</option>
+              <option value="shared">多人平分</option>
+            </select>
+          </div>
+        </div>
+        <div id="sub-shared-opts" class="hidden grid grid-cols-2 gap-2 p-2 rounded-xl bg-slate-900/40 border">
+          <div><span class="text-slate-400 block mb-0.5">平分人數（含自己）</span><input type="number" inputmode="numeric" min="2" max="20" id="sub-item-people" class="w-full p-1.5" value="2"></div>
+          <div><span class="text-slate-400 block mb-0.5">收款對象／備註</span><input type="text" id="sub-item-who" class="w-full p-1.5" placeholder="例：另一半、室友"></div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><span class="text-slate-400 block mb-0.5">收費／收款區間</span><input type="text" id="sub-item-interval" class="w-full p-2" placeholder="例：每月 15 號 / 每年 12/1~12/10"></div>
+          <div><span class="text-slate-400 block mb-0.5">每月收款提醒日（1–28，選填）</span><input type="number" inputmode="numeric" min="1" max="28" id="sub-item-remind-day" class="w-full p-2" placeholder="例：15"></div>
+        </div>
+        <button type="button" id="btn-add-sub-item" class="w-full py-2 rounded-xl btn-primary font-bold">＋ 加入訂閱清單</button>
+      </div>
+      <div id="sub-items-list" class="space-y-2"></div>
+      <div class="modal-sticky-foot space-y-2">
+        <div id="sub-calc-summary" class="text-xs font-bold text-cyan-400"></div>
+        <button type="button" id="btn-apply-sub-to-salary" class="w-full py-3 rounded-xl btn-primary font-bold">套用每月個人分攤至薪資分配</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 貸款管理（房貸、車貸等）彈窗 -->
+  <div id="loan-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-sheet w-full max-w-lg p-5 space-y-3 max-h-[90vh] overflow-y-auto text-xs">
+      <div class="flex justify-between items-center border-b pb-2.5">
+        <h3 class="text-base font-bold" id="loan-modal-title">新增貸款追蹤</h3>
+        <button aria-label="關閉視窗" onclick="document.getElementById('loan-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><span class="text-slate-400 block mb-0.5">貸款名稱</span><input type="text" id="ln-name" class="w-full p-2" placeholder="例：房貸、車貸"></div>
+        <div><span class="text-slate-400 block mb-0.5">扣款／對應帳戶</span><select id="ln-acc" class="w-full p-2"></select></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><span class="text-slate-400 block mb-0.5">貸款總額 (NT$)</span><input type="number" inputmode="decimal" id="ln-total" class="w-full p-2" value="0"></div>
+        <div><span class="text-slate-400 block mb-0.5">年利率 (%)</span><input type="number" inputmode="decimal" step="0.01" id="ln-rate" class="w-full p-2" value="2.185"></div>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div><span class="text-slate-400 block mb-0.5">總期數（月）</span><input type="number" inputmode="numeric" id="ln-months" class="w-full p-2" value="360"></div>
+        <div><span class="text-slate-400 block mb-0.5">已還期數</span><input type="number" inputmode="numeric" id="ln-paid-months" class="w-full p-2" value="0"></div>
+        <div><span class="text-slate-400 block mb-0.5">每月還款日</span><input type="number" inputmode="numeric" min="1" max="31" id="ln-pay-day" class="w-full p-2" value="15"></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <div class="flex items-center justify-between gap-1">
+            <span class="text-slate-400">月還款金額</span>
+            <button type="button" id="btn-ln-auto-pmt" class="text-[10px] font-bold text-cyan-400">試算本息</button>
+          </div>
+          <input type="number" inputmode="decimal" id="ln-monthly" class="w-full p-2 mt-0.5" value="0">
+        </div>
+        <div><span class="text-slate-400 block mb-0.5">已還本金累計 (NT$)</span><input type="number" inputmode="decimal" id="ln-paid-amt" class="w-full p-2" value="0"></div>
+      </div>
+      <button type="button" id="btn-save-loan" class="w-full py-3 rounded-xl btn-primary font-bold">儲存貸款設定</button>
+    </div>
+  </div>
 
   <!-- 帳號與頭像 -->
   <div id="profile-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -3877,8 +4258,8 @@
       }, true);
     })();
   </script>
-  <script type="module" src="./stage3-addons.js?v=24"></script>
-  <script type="module" src="./quick-entry.js?v=21"></script>
-  <script type="module" src="./features.js?v=3"></script>
+  <script type="module" src="./stage3-addons.js?v=25"></script>
+  <script type="module" src="./quick-entry.js?v=22"></script>
+  <script type="module" src="./features.js?v=4"></script>
 </body>
 </html>

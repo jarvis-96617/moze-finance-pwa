@@ -776,11 +776,53 @@ function patchLedgerAndBalances() {
       const sub = items.reduce((sum, x) => sum + x.twdVal, 0);
       card.innerHTML = `<div class="flex justify-between text-xs text-slate-400 font-bold pb-1 border-b"><span>${esc(cName)}</span><span>NT$ ${Math.round(sub).toLocaleString()}</span></div>`;
       items.forEach(it => {
-        card.innerHTML += `
-          <div class="flex justify-between items-center py-1 border-b last:border-0">
-            <div class="flex items-center gap-1.5"><span class="text-sm font-medium">${esc(it.name)}</span><span class="cur-chip cur-${it.fx.cur}">${it.fx.cur}</span></div>
-            <div class="font-bold whitespace-nowrap ${it.val < 0 ? "text-rose-400" : ""}">${it.fx.sym} ${Math.round(it.val).toLocaleString()}</div>
+        const rowWrap = document.createElement("div");
+        rowWrap.className = "asset-swipe-wrap";
+        rowWrap.innerHTML = `
+          <div class="asset-swipe-bg text-xs font-extrabold">
+            <button type="button" class="btn-adj-acc px-2.5 py-1 rounded-lg btn-primary text-[11px]">調整餘額</button>
+            <button type="button" class="btn-adj-acc px-2.5 py-1 rounded-lg btn-primary text-[11px]">調整餘額</button>
+          </div>
+          <div class="asset-swipe-fg flex justify-between items-center py-1.5 px-1 border-b last:border-0">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-sm font-medium truncate">${esc(it.name)}</span>
+              <span class="cur-chip cur-${it.fx.cur} shrink-0">${it.fx.cur}</span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="font-bold whitespace-nowrap ${it.val < 0 ? "text-rose-400" : ""}">${it.fx.sym} ${Math.round(it.val).toLocaleString()}</span>
+            </div>
           </div>`;
+        const fg = rowWrap.querySelector(".asset-swipe-fg");
+        let sx = 0, sy = 0, dxCur = 0, axis = null;
+        fg.addEventListener("touchstart", (e) => {
+          sx = e.touches[0].clientX; sy = e.touches[0].clientY; dxCur = 0; axis = null;
+        }, { passive: true });
+        fg.addEventListener("touchmove", (e) => {
+          const dx = e.touches[0].clientX - sx;
+          const dy = e.touches[0].clientY - sy;
+          if (!axis && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+          if (axis === "x") {
+            dxCur = dx;
+            rowWrap.classList.add("swiping");
+            fg.style.transform = `translateX(${Math.max(-76, Math.min(76, dxCur))}px)`;
+          }
+        }, { passive: true });
+        fg.addEventListener("touchend", () => {
+          if (axis === "x" && Math.abs(dxCur) > 45) {
+            fg.style.transform = `translateX(${dxCur > 0 ? 72 : -72}px)`;
+          } else {
+            fg.style.transform = "";
+            rowWrap.classList.remove("swiping");
+          }
+          axis = null; dxCur = 0;
+        });
+        rowWrap.querySelectorAll(".btn-adj-acc").forEach(b => b.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          fg.style.transform = "";
+          rowWrap.classList.remove("swiping");
+          openAdjustAccountBalanceSheet(it, mIdx, monthStr);
+        }));
+        card.appendChild(rowWrap);
       });
       assetsEl.appendChild(card);
     }
@@ -919,7 +961,8 @@ function renderStatisticsCharts(state, monthAll, mIdx) {
   });
 
   const maxBar = Math.max(1, ...series.flatMap(s => [s.exp, s.inc]));
-  barsBox.innerHTML = `<div class="grid grid-cols-${Math.max(1, series.length)} gap-2 items-end h-32 pt-4">
+  const colsCnt = Math.max(1, series.length);
+  barsBox.innerHTML = `<div style="display:grid;grid-template-columns:repeat(${colsCnt},minmax(0,1fr));gap:8px;align-items:end;height:132px;padding-top:16px">
     ${series.map(s => {
       const expH = Math.max(4, Math.round((s.exp / maxBar) * 84));
       const incH = Math.max(4, Math.round((s.inc / maxBar) * 84));
@@ -1400,7 +1443,35 @@ function buildQuickEntryUI() {
     card.addEventListener("touchend", (e) => {
       if (!on) return; on = false;
       const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
-      if (Math.abs(dy) > 26 && Math.abs(dy) > Math.abs(dx) * 1.3) setCalExpanded(dy > 0);
+      if (Math.abs(dy) > 28 && Math.abs(dy) > Math.abs(dx) * 1.3) {
+        setCalExpanded(dy > 0);
+        return;
+      }
+      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+        const stepDays = dx < 0 ? 7 : -7;
+        const [sy0, sm0, sd0] = (selectedIsoDay || formatIsoDate(new Date())).split("-").map(Number);
+        const baseD = new Date(sy0 || new Date().getFullYear(), (sm0 || (new Date().getMonth() + 1)) - 1, sd0 || new Date().getDate());
+        baseD.setDate(baseD.getDate() + stepDays);
+        const nextIso = formatIsoDate(baseD);
+        selectedIsoDay = nextIso;
+        ledgerViewMode = "day";
+        const selMonth = document.getElementById("select-month");
+        if (selMonth) {
+          const targetYm = nextIso.slice(0, 7);
+          let foundIdx = -1;
+          Array.from(selMonth.options).forEach((o, i) => {
+            const ym = parseYmKeyFromLabel(o.text).replace("/", "-");
+            if (ym === targetYm) foundIdx = i;
+          });
+          if (foundIdx >= 0 && selMonth.value !== String(foundIdx)) {
+            selMonth.value = String(foundIdx);
+            selMonth.dispatchEvent(new Event("change"));
+            window.__FINANCE_APP__?.ensureMonthLoaded?.(targetYm, false).then(() => patchLedgerAndBalances());
+            return;
+          }
+        }
+        patchLedgerAndBalances();
+      }
     }, { passive: true });
   })();
   document.getElementById("btn-toggle-calendar")?.addEventListener("click", () => {
@@ -2130,3 +2201,94 @@ window.addEventListener("finance:logout", () => {
   qeBooted = false;
 });
 bootQuickEntry();
+
+
+function openAdjustAccountBalanceSheet(accItem, mIdx, monthStr) {
+  document.getElementById("acc-adj-sheet")?.remove();
+  const curVal = Math.round(Number(accItem.val || 0));
+  const sheet = document.createElement("div");
+  sheet.id = "acc-adj-sheet";
+  sheet.setAttribute("role", "dialog");
+  sheet.setAttribute("aria-modal", "true");
+  sheet.className = "fixed inset-0 z-[65] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4";
+  sheet.innerHTML = `
+    <div class="modal-sheet w-full max-w-md p-5 space-y-3 text-xs">
+      <div class="flex justify-between items-center border-b pb-2.5">
+        <h3 class="text-base font-bold">調整餘額 · ${esc(accItem.name)}</h3>
+        <button type="button" id="adj-close" class="text-slate-400 p-1">✕</button>
+      </div>
+      <div class="text-slate-400">目前帳面餘額：<b class="text-slate-100">${esc(accItem.fx.sym)} ${curVal.toLocaleString()}</b>（${esc(accItem.fx.cur)}）</div>
+      <label class="block">
+        <span class="text-slate-400">實際餘額（輸入後自動計算差額）</span>
+        <input id="adj-target-inp" type="number" inputmode="decimal" step="any" class="w-full p-2.5 mt-1 font-bold" value="${curVal}">
+      </label>
+      <div id="adj-diff-txt" class="text-xs font-bold text-cyan-400">差額：0</div>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button type="button" id="adj-save-snap" class="py-2.5 rounded-xl btn-secondary font-bold">更新當月快照</button>
+        <button type="button" id="adj-save-tx" class="py-2.5 rounded-xl btn-primary font-bold">記一筆餘額調整</button>
+      </div>
+    </div>`;
+  document.body.appendChild(sheet);
+  const close = () => sheet.remove();
+  sheet.addEventListener("click", (e) => { if (e.target === sheet) close(); });
+  sheet.querySelector("#adj-close").onclick = close;
+  const inp = sheet.querySelector("#adj-target-inp");
+  const diffEl = sheet.querySelector("#adj-diff-txt");
+  const refreshDiff = () => {
+    const target = parseFloat(inp.value);
+    const d = isNaN(target) ? 0 : Math.round((target - curVal) * 100) / 100;
+    diffEl.textContent = `差額：${d > 0 ? "+" : ""}${d.toLocaleString()} ${accItem.fx.cur}`;
+  };
+  inp.addEventListener("input", refreshDiff);
+  refreshDiff();
+
+  sheet.querySelector("#adj-save-snap").onclick = async () => {
+    const target = parseFloat(inp.value);
+    if (isNaN(target)) return window.showToast("請輸入有效數字", true);
+    const st = window.__FINANCE_APP__?.getState?.();
+    const targetAcc = st?.globalData?.assets?.accounts?.find(a => a.name === accItem.name);
+    if (!targetAcc) return;
+    targetAcc.values[mIdx] = target;
+    await window.__FINANCE_APP__?.saveOverview?.();
+    close();
+    patchLedgerAndBalances();
+    window.showToast(`已更新「${accItem.name}」餘額`);
+  };
+
+  sheet.querySelector("#adj-save-tx").onclick = async () => {
+    const target = parseFloat(inp.value);
+    if (isNaN(target)) return window.showToast("請輸入有效數字", true);
+    const diff = Math.round((target - curVal) * 100) / 100;
+    if (diff === 0) { close(); return window.showToast("金額未變更"); }
+    const uid = auth.currentUser?.uid;
+    if (!uid) return window.showToast("尚未登入", true);
+    const now = new Date();
+    const isInc = diff > 0;
+    const payload = {
+      type: isInc ? "收入" : "支出",
+      account: accItem.name,
+      toAccount: "",
+      currency: accItem.fx.cur,
+      amount: Math.abs(diff),
+      fee: 0,
+      discount: 0,
+      mainCat: "其他",
+      subCat: "轉帳/調整",
+      name: `餘額調整（盤點 ${target.toLocaleString()}）`,
+      merchant: "",
+      date: selectedIsoDay || formatIsoDate(now),
+      time: `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`,
+      ts: Date.now(),
+      project: "",
+      tags: "#餘額調整",
+      payerEmail: auth.currentUser?.email || "",
+      payerLabel: auth.currentUser?.email || "",
+      hasPhoto: false,
+      updatedAt: now.toISOString()
+    };
+    const ref = await addDoc(collection(db, "users", uid, "transactions"), payload);
+    window.__FINANCE_APP__?.upsertLocalTx?.({ id: ref.id, ...payload }, "personal");
+    close();
+    window.showToast(`已記錄餘額調整 ${isInc ? "+" : "-"}${Math.abs(diff).toLocaleString()}`);
+  };
+}

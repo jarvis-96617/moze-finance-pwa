@@ -227,6 +227,19 @@ function buildNotifs() {
       amt: proxyRemain(p)
     });
   });
+  if (typeof window.__getSubReminders === "function") {
+    window.__getSubReminders().forEach((sr) => {
+      out.push({
+        id: sr.id,
+        read: isNotifRead(sr.id),
+        kind: "recv",
+        level: "info",
+        title: sr.title,
+        sub: sr.sub,
+        amt: sr.amt
+      });
+    });
+  }
   const ymTag = isoOf(new Date()).slice(0, 7);
   projectStats().forEach((p) => {
     if (p.budget > 0 && p.spent / p.budget >= 0.8) {
