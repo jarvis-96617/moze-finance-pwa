@@ -1,4 +1,4 @@
-/* features.js — 通知中心、信用卡帳單週期、代付/還款、JSON 還原、App 鎖、匯率歷史、預算提醒、推播 */
+/* features.js — 通知中心（含已讀確認）、信用卡帳單週期、代付/還款、JSON 還原、App 鎖、匯率歷史、預算提醒、推播 */
 import { getApps } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-app.js";
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, writeBatch
@@ -26,14 +26,14 @@ const clampDay = (y, m, d) => Math.min(d, new Date(y, m + 1, 0).getDate());
 const closeOn = (y, m, c) => new Date(y, m, clampDay(new Date(y, m, 1).getFullYear(), new Date(y, m, 1).getMonth(), c));
 
 /* ---------- 雲端設定（users/{uid}/settings/features） ---------- */
-let feat = { billActual: {}, fxHistory: {} };
+let feat = { billActual: {}, fxHistory: {}, readNotifs: {} };
 let featLoaded = false;
 async function loadFeat() {
   const uid = UID(); if (!uid || featLoaded) return;
   featLoaded = true;
   try {
     const s = await getDoc(doc(db, "users", uid, "settings", "features"));
-    if (s.exists()) feat = Object.assign({ billActual: {}, fxHistory: {} }, s.data());
+    if (s.exists()) feat = Object.assign({ billActual: {}, fxHistory: {}, readNotifs: {} }, s.data());
   } catch (e) {}
 }
 async function saveFeat(patch) {
@@ -133,7 +133,11 @@ async function loadProxies(force) {
     proxiesLoaded = true;
   } catch (e) {}
 }
-const curOf = (name = "") => (/JPY|日幣|日圓/i.test(name) ? "JPY" : /KRW|韓/i.test(name) ? "KRW" : /USD|美/i.test(name) ? "USD" : "TWD");
+const curOf = (name = "") => {
+  const accObj = (S().globalData?.assets?.accounts || []).find((a) => a.name === name);
+  if (accObj?.currency && ["TWD", "JPY", "KRW", "USD"].includes(accObj.currency)) return accObj.currency;
+  return (/JPY|日幣|日圓/i.test(name) ? "JPY" : /KRW|韓/i.test(name) ? "KRW" : /USD|美/i.test(name) ? "USD" : "TWD");
+};
 async function addTx(p) {
   const uid = UID(), u = S().currentUser; if (!uid) throw new Error("尚未登入");
   const now = new Date(), time = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
@@ -167,31 +171,84 @@ async function repay(selected, total, account) {
   }
 }
 
-/* ---------- 通知項目 ---------- */
+/* ---------- 通知項目與已讀狀態管理 ---------- */
+const READ_LOCAL_KEY = "financeReadNotifsV1";
+function getLocalReadMap() {
+  try { return JSON.parse(localStorage.getItem(READ_LOCAL_KEY) || "{}"); } catch (e) { return {}; }
+}
+function setLocalReadMap(m) {
+  try { localStorage.setItem(READ_LOCAL_KEY, JSON.stringify(m)); } catch (e) {}
+}
+function isNotifRead(nid) {
+  if (!nid) return false;
+  return !!(feat.readNotifs?.[nid] || getLocalReadMap()[nid]);
+}
+async function markNotifsRead(ids) {
+  if (!Array.isArray(ids) || !ids.length) return;
+  const nowIso = new Date().toISOString();
+  const localMap = getLocalReadMap();
+  const nextCloud = { ...(feat.readNotifs || {}) };
+  ids.forEach((id) => {
+    if (!id) return;
+    localMap[id] = nowIso;
+    nextCloud[id] = nowIso;
+  });
+  setLocalReadMap(localMap);
+  feat.readNotifs = nextCloud;
+  refreshBadge();
+  renderNotifPage();
+  await saveFeat({ readNotifs: nextCloud });
+}
+
 function projectStats() { return Array.isArray(window.__projectStats) ? window.__projectStats : []; }
 function buildNotifs() {
   const out = [];
   allCards().forEach((c) => {
     if (c.owe > 0 && c.daysLeft !== null) {
       const late = c.daysLeft < 0;
-      out.push({ kind: "card", level: late || c.daysLeft <= 3 ? "warn" : "info", card: c,
-        title: c.acc.name, sub: late ? `${isoOf(c.due).slice(5).replace("-", "/")} 繳費期限已過` : `${isoOf(c.due).slice(5).replace("-", "/")} 截止（${c.daysLeft} 天後）`, amt: -c.owe });
+      const stage = late ? "late" : (c.daysLeft <= 3 ? "urgent" : "open");
+      const nid = `card:${c.key}:${stage}`;
+      out.push({
+        id: nid, read: isNotifRead(nid),
+        kind: "card", level: late || c.daysLeft <= 3 ? "warn" : "info", card: c,
+        title: c.acc.name,
+        sub: late ? `${isoOf(c.due).slice(5).replace("-", "/")} 繳費期限已過` : `${isoOf(c.due).slice(5).replace("-", "/")} 截止（${c.daysLeft} 天後）`,
+        amt: -c.owe
+      });
     }
   });
-  proxies.filter((p) => proxyRemain(p) > 0).forEach((p) => out.push({ kind: "recv", level: "info", proxy: p, title: p.who, sub: `代付 ${p.date}${p.note ? "・" + p.note : ""}`, amt: proxyRemain(p) }));
+  proxies.filter((p) => proxyRemain(p) > 0).forEach((p) => {
+    const nid = `recv:${p.id}:${proxyRemain(p)}`;
+    out.push({
+      id: nid, read: isNotifRead(nid),
+      kind: "recv", level: "info", proxy: p,
+      title: p.who,
+      sub: `代付 ${p.date}${p.note ? "・" + p.note : ""}`,
+      amt: proxyRemain(p)
+    });
+  });
+  const ymTag = isoOf(new Date()).slice(0, 7);
   projectStats().forEach((p) => {
     if (p.budget > 0 && p.spent / p.budget >= 0.8) {
       const over = p.spent > p.budget;
-      out.push({ kind: "budget", level: over ? "warn" : "info", title: p.name, sub: over ? `已超支 ${money(p.spent - p.budget)}` : `已用 ${Math.round((p.spent / p.budget) * 100)}%，剩 ${money(p.budget - p.spent)}`, amt: -(p.spent) });
+      const stage = over ? "100" : "80";
+      const nid = `budget:${ymTag}:${p.name}:${stage}`;
+      out.push({
+        id: nid, read: isNotifRead(nid),
+        kind: "budget", level: over ? "warn" : "info",
+        title: p.name,
+        sub: over ? `已超支 ${money(p.spent - p.budget)}` : `已用 ${Math.round((p.spent / p.budget) * 100)}%，剩 ${money(p.budget - p.spent)}`,
+        amt: -(p.spent)
+      });
     }
   });
   return out;
 }
 function refreshBadge() {
-  const n = buildNotifs().length;
-  const b = $("notif-badge"); if (b) { b.textContent = String(n); b.classList.toggle("hidden", !n); }
-  try { if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()); } catch (e) {}
-  return n;
+  const unread = buildNotifs().filter((i) => !i.read).length;
+  const b = $("notif-badge"); if (b) { b.textContent = String(unread); b.classList.toggle("hidden", !unread); }
+  try { if (navigator.setAppBadge) (unread ? navigator.setAppBadge(unread) : navigator.clearAppBadge()); } catch (e) {}
+  return unread;
 }
 
 /* ---------- 共用：頁面/彈窗 ---------- */
@@ -225,34 +282,92 @@ function openNotifPage() {
 function renderNotifPage() {
   const box = $("notif-body"); if (!box) return;
   const items = buildNotifs();
+  const unreadItems = items.filter((i) => !i.read);
+  const unreadMap = new Map(items.map((i) => [i.id, i]));
   const cards = allCards();
   const f = notifFilter;
-  const row = (inner, attrs) => `<button type="button" ${attrs} class="w-full text-left py-2.5 border-b flex items-center justify-between gap-2">${inner}</button>`;
+
+  const markReadAllBtn = $("btn-notif-read-all");
+  if (markReadAllBtn) {
+    markReadAllBtn.classList.toggle("hidden", unreadItems.length === 0);
+    markReadAllBtn.textContent = `全部已讀 (${unreadItems.length})`;
+  }
+
+  const readChipHtml = (nid) => {
+    const it = unreadMap.get(nid);
+    if (!it) return "";
+    if (it.read) {
+      return `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-slate-400 border border-slate-500/20">已確認</span>`;
+    }
+    return `<button type="button" data-read-id="${esc(nid)}" class="px-2 py-0.5 rounded-md btn-secondary text-[10px] font-bold text-cyan-400">已讀</button>`;
+  };
+
   let h = "";
   if (f === "all" || f === "card") {
     h += `<div class="flex items-center justify-between pt-3 pb-1"><h3 class="text-sm font-extrabold">信用卡帳單</h3><span class="text-xs text-slate-400">已出帳待繳 ${money(cards.reduce((s, c) => s + c.owe, 0))}</span></div>`;
     h += cards.length ? cards.map((c) => {
-      const st = c.owe > 0 ? (c.daysLeft !== null && c.daysLeft < 0 ? `<span style="color:var(--red)">逾期</span>` : "待繳") : "已繳／無帳單";
-      return row(`<div class="min-w-0"><div class="font-bold truncate">${esc(c.acc.name)}</div><div class="text-[11px] text-slate-400">${st}${c.due ? "・截止 " + isoOf(c.due).slice(5).replace("-", "/") : ""}・未出帳 ${money(c.unbilled)}</div></div><div class="text-right shrink-0"><div class="font-bold" style="color:${c.owe > 0 ? "var(--red)" : "inherit"}">${money(c.owe)}</div><div class="text-[11px] text-slate-400">已出帳</div></div>`, `data-card="${esc(c.acc.name)}"`);
+      const late = c.daysLeft !== null && c.daysLeft < 0;
+      const stage = late ? "late" : (c.daysLeft !== null && c.daysLeft <= 3 ? "urgent" : "open");
+      const nid = c.owe > 0 && c.daysLeft !== null ? `card:${c.key}:${stage}` : "";
+      const isRead = nid ? isNotifRead(nid) : false;
+      const st = c.owe > 0 ? (late ? `<span style="color:var(--red)">逾期</span>` : "待繳") : "已繳／無帳單";
+      return `<div class="py-2.5 border-b flex items-center justify-between gap-2 ${isRead ? "opacity-65" : ""}">
+        <button type="button" data-card="${esc(c.acc.name)}" class="min-w-0 flex-1 text-left">
+          <div class="font-bold truncate">${esc(c.acc.name)}</div>
+          <div class="text-[11px] text-slate-400">${st}${c.due ? "・截止 " + isoOf(c.due).slice(5).replace("-", "/") : ""}・未出帳 ${money(c.unbilled)}</div>
+        </button>
+        <div class="flex items-center gap-2 shrink-0">
+          ${nid ? readChipHtml(nid) : ""}
+          <button type="button" data-card="${esc(c.acc.name)}" class="text-right">
+            <div class="font-bold" style="color:${c.owe > 0 ? "var(--red)" : "inherit"}">${money(c.owe)}</div>
+            <div class="text-[11px] text-slate-400">已出帳</div>
+          </button>
+        </div>
+      </div>`;
     }).join("") : "";
-    h += unsetCards().map((a) => row(`<div class="min-w-0"><div class="font-bold truncate">${esc(a.name)}</div><div class="text-[11px]" style="color:var(--amber)">尚未設定結帳日，點此設定</div></div><i data-lucide="chevron-right" class="w-4 h-4 opacity-60 shrink-0"></i>`, `data-setcard="${esc(a.name)}"`)).join("");
+    h += unsetCards().map((a) => `<button type="button" data-setcard="${esc(a.name)}" class="w-full text-left py-2.5 border-b flex items-center justify-between gap-2"><div class="min-w-0"><div class="font-bold truncate">${esc(a.name)}</div><div class="text-[11px]" style="color:var(--amber)">尚未設定結帳日，點此設定</div></div><i data-lucide="chevron-right" class="w-4 h-4 opacity-60 shrink-0"></i></button>`).join("");
     if (!cards.length && !unsetCards().length) h += `<div class="text-xs text-slate-400 py-3">目前沒有信用卡帳戶。</div>`;
   }
   if (f === "all" || f === "recv") {
     const open = proxies.filter((p) => proxyRemain(p) > 0);
     h += `<div class="flex items-center justify-between pt-4 pb-1"><h3 class="text-sm font-extrabold">借還款追蹤（代付）</h3><span class="flex gap-1.5"><button type="button" id="btn-proxy-add" class="px-2 py-1 rounded-lg btn-secondary text-[11px] font-bold">＋代付</button><button type="button" id="btn-proxy-repay" class="px-2 py-1 rounded-lg btn-primary text-[11px] font-bold">還款</button></span></div>`;
-    h += open.length ? open.map((p) => row(`<div class="min-w-0"><div class="font-bold truncate">${esc(p.who)}</div><div class="text-[11px] text-slate-400">${esc(p.date)}${p.note ? "・" + esc(p.note) : ""}${proxyPaid(p) ? "・已還 " + money(proxyPaid(p)) : ""}</div></div><div class="font-bold shrink-0" style="color:var(--green)">${money(proxyRemain(p))}</div>`, `data-proxy="${p.id}"`)).join("") : `<div class="text-xs text-slate-400 py-3">目前沒有未收回的代付。</div>`;
+    h += open.length ? open.map((p) => {
+      const nid = `recv:${p.id}:${proxyRemain(p)}`;
+      const isRead = isNotifRead(nid);
+      return `<div class="py-2.5 border-b flex items-center justify-between gap-2 ${isRead ? "opacity-65" : ""}">
+        <button type="button" data-proxy="${p.id}" class="min-w-0 flex-1 text-left">
+          <div class="font-bold truncate">${esc(p.who)}</div>
+          <div class="text-[11px] text-slate-400">${esc(p.date)}${p.note ? "・" + esc(p.note) : ""}${proxyPaid(p) ? "・已還 " + money(proxyPaid(p)) : ""}</div>
+        </button>
+        <div class="flex items-center gap-2 shrink-0">
+          ${readChipHtml(nid)}
+          <button type="button" data-proxy="${p.id}" class="font-bold" style="color:var(--green)">${money(proxyRemain(p))}</button>
+        </div>
+      </div>`;
+    }).join("") : `<div class="text-xs text-slate-400 py-3">目前沒有未收回的代付。</div>`;
   }
   if (f === "all" || f === "budget") {
     const b = items.filter((i) => i.kind === "budget");
     h += `<div class="pt-4 pb-1"><h3 class="text-sm font-extrabold">預算提醒</h3></div>`;
-    h += b.length ? b.map((i) => `<div class="py-2.5 border-b flex items-center justify-between"><div><div class="font-bold">${esc(i.title)}</div><div class="text-[11px] text-slate-400">${esc(i.sub)}</div></div></div>`).join("") : `<div class="text-xs text-slate-400 py-3">所有專案預算都在安全範圍。</div>`;
+    h += b.length ? b.map((i) => `
+      <div class="py-2.5 border-b flex items-center justify-between gap-2 ${i.read ? "opacity-65" : ""}">
+        <div class="min-w-0">
+          <div class="font-bold truncate">${esc(i.title)}</div>
+          <div class="text-[11px] text-slate-400">${esc(i.sub)}</div>
+        </div>
+        <div class="shrink-0">${readChipHtml(i.id)}</div>
+      </div>`).join("") : `<div class="text-xs text-slate-400 py-3">所有專案預算都在安全範圍。</div>`;
   }
   box.innerHTML = h;
   $("btn-proxy-add")?.addEventListener("click", openProxyAdd);
   $("btn-proxy-repay")?.addEventListener("click", () => openRepay());
   box.querySelectorAll("[data-card]").forEach((b) => b.addEventListener("click", () => openCardDetail(b.dataset.card)));
   box.querySelectorAll("[data-setcard]").forEach((b) => b.addEventListener("click", () => openCardSettings(b.dataset.setcard)));
+  box.querySelectorAll("[data-read-id]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    markNotifsRead([b.dataset.readId]);
+    window.showToast("已標記為已讀");
+  }));
   icons();
   box.querySelectorAll("[data-proxy]").forEach((b) => b.addEventListener("click", () => openRepay(b.dataset.proxy)));
   document.querySelectorAll("#notif-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.f === f));
@@ -320,8 +435,8 @@ function openCardDetail(name) {
     <button type="button" id="cd-edit" class="w-full py-2 rounded-xl btn-secondary text-xs font-bold">修改結帳日／繳款日（目前 ${c.acc.closingDay} 號／${c.acc.dueDay ? c.acc.dueDay + " 號" : "未設"}）</button>
     <div class="text-[11px] text-slate-400 leading-relaxed">上次結帳日 ${fmt(c.L)}（帳單區間 ${fmt(new Date(c.P.getTime() + 86400000))} ~ ${fmt(c.L)}），帳單合計 ${money(c.billedSpend)}，結帳後已繳 ${money(c.payAfter)}；繳款截止 ${fmt(c.due)}。<br>繳款請用「轉帳（銀行→信用卡）」記錄，才不會被當成支出。</div>
     <div class="p-2.5 rounded-xl border space-y-1.5"><div class="font-bold text-xs">對帳：輸入銀行帳單實際金額</div>
-      <div class="flex gap-2"><input id="bill-actual" type="number" inputmode="decimal" class="flex-1 p-2" value="${c.actual || ""}" placeholder="例如 12345"><button id="bill-save" type="button" class="px-3 rounded-xl btn-primary font-bold">比對</button></div>
-      ${diff === null ? "" : `<div class="text-xs" style="color:${Math.abs(diff) < 1 ? "var(--green)" : "var(--red)"}">${Math.abs(diff) < 1 ? "與記帳完全吻合" : `銀行金額比記帳${diff > 0 ? "多" : "少"} ${money(Math.abs(diff))}，${diff > 0 ? "可能漏記消費" : "可能有入帳日差異或多記"}`}</div>`}</div>
+    <div class="flex gap-2"><input id="bill-actual" type="number" inputmode="decimal" class="flex-1 p-2" value="${c.actual || ""}" placeholder="例如 12345"><button id="bill-save" type="button" class="px-3 rounded-xl btn-primary font-bold">比對</button></div>
+    ${diff === null ? "" : `<div class="text-xs" style="color:${Math.abs(diff) < 1 ? "var(--green)" : "var(--red)"}">${Math.abs(diff) < 1 ? "與記帳完全吻合" : `銀行金額比記帳${diff > 0 ? "多" : "少"} ${money(Math.abs(diff))}，${diff > 0 ? "可能漏記消費" : "可能有入帳日差異或多記"}`}</div>`}</div>
     <div class="font-bold text-xs pt-1">本期與上期明細（點「入帳日」可改歸屬）</div><div>${rows || '<div class="text-xs text-slate-400 py-2">沒有資料</div>'}</div>`, (m) => {
     bindClose(m);
     m.querySelector("#cd-edit").addEventListener("click", () => openCardSettings(name));
@@ -362,7 +477,9 @@ function mountNotifUI() {
     p.innerHTML = `<div class="max-w-3xl mx-auto px-3 pb-24">
       <div class="sticky top-0 flex items-center justify-between py-3 border-b" style="background:var(--bg);z-index:2">
         <button type="button" id="btn-notif-back" class="flex items-center gap-1 text-sm font-bold"><i data-lucide="chevron-left" class="w-5 h-5"></i> 返回</button>
-        <h2 class="text-base font-extrabold">通知中心</h2><span class="w-12"></span></div>
+        <h2 class="text-base font-extrabold">通知中心</h2>
+        <button type="button" id="btn-notif-read-all" class="hidden text-xs font-bold px-2.5 py-1 rounded-lg btn-secondary text-cyan-400">全部已讀</button>
+      </div>
       <div id="notif-tabs" class="flex gap-1.5 pt-3 text-xs">
         <button data-f="all" class="px-3 py-1 rounded-full btn-secondary font-bold">全部</button>
         <button data-f="card" class="px-3 py-1 rounded-full btn-secondary font-bold">信用卡帳單</button>
@@ -371,6 +488,13 @@ function mountNotifUI() {
       <div id="notif-body"></div></div>`;
     document.body.appendChild(p);
     $("btn-notif-back").addEventListener("click", () => p.classList.add("hidden"));
+    $("btn-notif-read-all").addEventListener("click", () => {
+      const unreadIds = buildNotifs().filter((i) => !i.read).map((i) => i.id);
+      if (unreadIds.length) {
+        markNotifsRead(unreadIds);
+        window.showToast("已將全部提醒標記為已讀");
+      }
+    });
     $("notif-tabs").addEventListener("click", (e) => { const f = e.target.dataset?.f; if (f) { notifFilter = f; renderNotifPage(); } });
   }
   icons();
@@ -585,7 +709,15 @@ function budgetToasts() {
 let booted = false, renderT = null;
 function onRendered() {
   if (!UID()) return;
-  if (!booted) { booted = true; mountNotifUI(); mountMoreButtons(); loadFeat().then(recordFx); loadProxies().then(refreshBadge); ensureCardMonths().then(refreshBadge); budgetToasts(); }
+  if (!booted) {
+    booted = true;
+    mountNotifUI();
+    mountMoreButtons();
+    loadFeat().then(() => { recordFx(); refreshBadge(); });
+    loadProxies().then(refreshBadge);
+    ensureCardMonths().then(refreshBadge);
+    budgetToasts();
+  }
   clearTimeout(renderT); renderT = setTimeout(() => { mountMoreButtons(); refreshBadge(); recordFx(); syncPushPlan(); }, 600);
 }
 window.addEventListener("fin:rendered", onRendered);

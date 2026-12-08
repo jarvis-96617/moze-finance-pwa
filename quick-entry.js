@@ -166,9 +166,12 @@ async function hydratePhotoBadge(wrap, tx) {
 const LAST_CAT_ACC_KEY = "mozeLastCatAccV1";
 const RECENT_CATS_KEY = "mozeRecentCatsV1";
 const CARD_BANK_MAP_KEY = "financeCardBankMapV1";
+const SUPPORTED_CURRENCIES = ["TWD", "JPY", "KRW", "USD"];
 
 let calcExpr = "";
 let currentType = "支出";
+let currentCurrency = "TWD";
+let currencyManual = false;
 let selectedMainCat = "";
 let selectedSubCat = "";
 let editingTxSnapshot = null;
@@ -230,7 +233,12 @@ function normalizeIsoDate(dateStr) {
 }
 
 function detectCurrencyByAccount(accName = "") {
-  if (accName.includes("日幣") || accName.includes("JPY")) return "JPY";
+  const st = window.__FINANCE_APP__?.getState?.();
+  const accObj = (st?.globalData?.assets?.accounts || []).find(a => a.name === accName);
+  if (accObj && accObj.currency && SUPPORTED_CURRENCIES.includes(accObj.currency)) {
+    return accObj.currency;
+  }
+  if (accName.includes("日幣") || accName.includes("日圓") || accName.includes("JPY")) return "JPY";
   if (accName.includes("韓幣") || accName.includes("韓元") || accName.includes("KRW")) return "KRW";
   if (accName.includes("美金") || accName.includes("美元") || accName.includes("USD")) return "USD";
   return "TWD";
@@ -316,11 +324,14 @@ function txToTimestamp(tx) {
   return isNaN(parsed) ? 0 : parsed;
 }
 
-function getFxInfo(name = "", fxRates) {
+function getFxInfo(accOrName = "", fxRates) {
   const r = fxRates || { JPY: 0.21, KRW: 0.024, USD: 32.2 };
-  if (name.includes("日幣") || name.includes("JPY")) return { cur: "JPY", sym: "¥", rate: r.JPY };
-  if (name.includes("韓幣") || name.includes("韓元") || name.includes("KRW")) return { cur: "KRW", sym: "₩", rate: r.KRW };
-  if (name.includes("美金") || name.includes("美元") || name.includes("USD")) return { cur: "USD", sym: "US$", rate: r.USD };
+  const cur = typeof accOrName === "object"
+    ? (accOrName?.currency && SUPPORTED_CURRENCIES.includes(accOrName.currency) ? accOrName.currency : detectCurrencyByAccount(accOrName?.name || ""))
+    : detectCurrencyByAccount(accOrName);
+  if (cur === "JPY") return { cur: "JPY", sym: "¥", rate: r.JPY };
+  if (cur === "KRW") return { cur: "KRW", sym: "₩", rate: r.KRW };
+  if (cur === "USD") return { cur: "USD", sym: "US$", rate: r.USD };
   return { cur: "TWD", sym: "NT$", rate: 1 };
 }
 function isSkippedAccount(state, acc) {
@@ -339,7 +350,7 @@ function computeNetWorthForMonth(state, mIdx, monthStr) {
   (state.globalData?.assets?.accounts || []).forEach(acc => {
     if (isSkippedAccount(state, acc)) return;
     const val = liveMap[acc.name] !== undefined ? liveMap[acc.name] : Number(acc.values?.[mIdx] || 0);
-    const twd = val * getFxInfo(acc.name, fxRates).rate;
+    const twd = val * getFxInfo(acc, fxRates).rate;
     const { isSec, isSpecial } = accountKind(acc);
     if (isSec) secMkt += twd;
     else if (!isSpecial) nonSec += twd;
@@ -642,7 +653,7 @@ function patchLedgerAndBalances() {
               </div>
               <div class="min-w-0 flex-1">
                 <div class="text-sm font-bold truncate leading-snug">${esc(tx.name || tx.subCat || tx.mainCat || tx.type)}${tx.hasPhoto ? ` <span class="qe-photo-badge" title="照片">📷</span>` : ""}</div>
-                <div class="text-xs text-slate-400 truncate leading-tight mt-0.5">${esc(tx.mainCat || "")}${tx.subCat ? " · " + esc(tx.subCat) : ""} · ${esc(tx.account || "")}${tx.toAccount ? " → " + esc(tx.toAccount) : ""}${tx.project ? " · #" + esc(tx.project) : ""}</div>
+                <div class="text-xs text-slate-400 truncate leading-tight mt-0.5">${esc(tx.mainCat || "")}${tx.subCat ? " · " + esc(tx.subCat) : ""} · ${esc(tx.account || "")}${tx.toAccount ? " → " + esc(tx.toAccount) : ""}${tx.project ? " · #" + esc(tx.project) : ""}${tx.invoiceNo ? " · 🧾" + esc(tx.invoiceNo) : ""}</div>
               </div>
               <div class="text-sm font-extrabold whitespace-nowrap shrink-0 ${colorCls}">${sign}${esc(tx.currency || "TWD")} ${Math.abs(Number(tx.amount || 0)).toLocaleString()}</div>
             </div>`;
@@ -705,7 +716,7 @@ function patchLedgerAndBalances() {
 
   const liveMap = computeLiveAccountBalances(state, mIdx, monthStr);
   const fxRates = state.forexRates || { JPY: 0.21, KRW: 0.024, USD: 32.2 };
-  const getFx = (name = "") => getFxInfo(name, fxRates);
+  const getFx = (accOrName = "") => getFxInfo(accOrName, fxRates);
 
   let nonSec = 0, secMkt = 0;
   const cats = {};
@@ -719,7 +730,7 @@ function patchLedgerAndBalances() {
       accList.forEach(acc => {
         if (isSkippedAccount(state, acc)) return;
         const val = liveMap[acc.name] !== undefined ? liveMap[acc.name] : Number(acc.values?.[mIdx] || 0);
-        const fx = getFx(acc.name);
+        const fx = getFx(acc);
         const twdVal = val * fx.rate;
         const { isSec, isSpecial } = accountKind(acc);
         if (isSec) secMkt += twdVal;
@@ -971,9 +982,9 @@ function renderStatisticsCharts(state, monthAll, mIdx) {
   const pct = prev.val !== 0 ? (delta / Math.abs(prev.val)) * 100 : 0;
   const up = delta >= 0;
   const deltaHtml = `<div class="flex items-center justify-between text-xs font-semibold pt-2 border-t">
-      <span class="text-slate-400">較上月（${esc(prev.label)}）</span>
-      <span style="color:${up ? "var(--green)" : "var(--red)"}">${up ? "▲ +" : "▼ -"}NT$ ${Math.abs(Math.round(delta)).toLocaleString()}（${up ? "+" : "-"}${Math.abs(pct).toFixed(1)}%）</span>
-    </div>`;
+    <span class="text-slate-400">較上月（${esc(prev.label)}）</span>
+    <span style="color:${up ? "var(--green)" : "var(--red)"}">${up ? "▲ +" : "▼ -"}NT$ ${Math.abs(Math.round(delta)).toLocaleString()}（${up ? "+" : "-"}${Math.abs(pct).toFixed(1)}%）</span>
+  </div>`;
 
   lineBox.innerHTML = `
     <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;overflow:visible">
@@ -1023,11 +1034,10 @@ let fanHotMain = null;
 let fanHotSub = null;
 let fanOriginX = 0;
 const FAN_RING_R = [214, 272, 330, 388, 446];
-const FAN_SEP_R = 184;          // 主類別 / 子類別 之間的分隔細線半徑
+const FAN_SEP_R = 184;
 const FAN_NODE_H = 44;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-// 主類別位置：內外兩圈交錯排列，避免相鄰按鈕左右疊在一起
 function fanMainPos(i, n) {
   const cnt = Math.max(2, n);
   const deg = -165 + (150 * i) / (cnt - 1);
@@ -1112,7 +1122,6 @@ function fanSubLayout(subs, parentDeg, vw, originX) {
     }
     if (chosen.length >= count) break;
   }
-  // 保底：位置不夠時，一律往外圈補，確保每個子類別都看得到
   if (chosen.length < count) {
     const rest = cands.filter(c => !chosen.includes(c));
     for (const c of rest) { if (chosen.length >= count) break; chosen.push(c); }
@@ -1251,7 +1260,6 @@ function fanDragMove(e) {
   if (!d.moved && Math.hypot(x - d.sx, y - d.sy) > 14) d.moved = true;
   if (!d.moved) return;
 
-  // 1. 優先偵測是否滑到已展開的子類別
   const sub = fanExpanded ? fanHit(".qe-sub.in", x, y) : null;
   if (sub) {
     if (sub !== fanHotSub) fanTick();
@@ -1259,7 +1267,6 @@ function fanDragMove(e) {
     return;
   }
 
-  // 2. 若手指退回中央「＋」按鈕附近，收合子類別並解鎖，允許重選主類別
   const btn = document.getElementById("qe-center-fan-btn");
   if (btn) {
     const br = btn.getBoundingClientRect();
@@ -1270,14 +1277,12 @@ function fanDragMove(e) {
     }
   }
 
-  // 3. 若已展開某個主類別的子類別，往外圈移動時鎖定不誤觸其他主類別
   if (fanExpanded) {
     const onParent = fanHit(".qe-main", x, y) === fanExpanded;
     setFanHot(onParent ? fanExpanded : null, null);
     return;
   }
 
-  // 4. 尚未展開子類別時，正常偵測並展開觸碰到的主類別
   const main = fanHit(".qe-main", x, y);
   if (main) {
     expandFanSubs(main);
@@ -1503,7 +1508,9 @@ function buildQuickEntryUI() {
           </div>
           <div class="qe-amt-col">
             <div class="qe-amt-box">
-              <span class="qe-cur-pill" id="qe-cur-label">TWD</span>
+              <select id="qe-cur-sel" aria-label="選擇幣別" class="qe-cur-pill cur-chip cur-TWD" style="cursor:pointer;border:1px solid currentColor;padding:3px 6px;border-radius:8px;font-size:11.5px;font-weight:800;background:var(--btn-sec-bg)">
+                ${SUPPORTED_CURRENCIES.map(c => `<option value="${c}">${c}</option>`).join("")}
+              </select>
               <div id="qe-amount-display" class="qe-amount">0</div>
             </div>
             <div class="qe-name-box">
@@ -1596,8 +1603,6 @@ function buildQuickEntryUI() {
   });
   document.getElementById("qe-close-btn").addEventListener("click", () => sheet.classList.add("hidden"));
 
-  // 下拉關閉改由 index.html 的通用 sheet 手勢處理（可跟手拖曳）
-
   document.getElementById("qe-photo-inp").addEventListener("change", async (e) => {
     const f = e.target.files && e.target.files[0];
     if (!f) return;
@@ -1629,6 +1634,14 @@ function buildQuickEntryUI() {
     btn.addEventListener("click", () => handleCalcKey(btn.dataset.key));
   });
 
+  const curSel = document.getElementById("qe-cur-sel");
+  curSel?.addEventListener("change", () => {
+    currentCurrency = curSel.value || "TWD";
+    currencyManual = true;
+    syncCurrencySelectUI();
+    updateQuickSummary();
+  });
+
   const dateInp = document.getElementById("qe-date-inp");
   const btnToday = document.getElementById("qe-date-today");
   const btnYest = document.getElementById("qe-date-yest");
@@ -1642,12 +1655,22 @@ function buildQuickEntryUI() {
   btnYest.addEventListener("click", () => { dateInp.value = formatIsoDate(new Date(Date.now() - 86400000)); syncDateChips(); });
   dateInp.addEventListener("change", syncDateChips);
 
-  document.getElementById("qe-acc-sel").addEventListener("change", () => updateQuickSummary());
+  document.getElementById("qe-acc-sel").addEventListener("change", () => {
+    currencyManual = false;
+    updateQuickSummary();
+  });
   document.getElementById("qe-to-acc-sel").addEventListener("change", () => updateQuickSummary());
   document.getElementById("qe-save-btn").addEventListener("click", () => commitQuickTx(false));
   document.getElementById("qe-save-top").addEventListener("click", () => commitQuickTx(false));
   document.getElementById("qe-save-again-btn").addEventListener("click", () => commitQuickTx(true));
   document.getElementById("qe-save-combo-btn").addEventListener("click", saveCurrentAsPreset);
+}
+
+function syncCurrencySelectUI() {
+  const curSel = document.getElementById("qe-cur-sel");
+  if (!curSel) return;
+  curSel.value = currentCurrency;
+  curSel.className = `qe-cur-pill cur-chip cur-${currentCurrency}`;
 }
 
 function setQuickType(t) {
@@ -1683,6 +1706,7 @@ function handleCalcKey(k) {
     calcExpr += k;
   }
   document.getElementById("qe-amount-display").textContent = calcExpr || "0";
+  updateQuickSummary();
 }
 
 function normalizeDateForInput(dateStr) {
@@ -1711,6 +1735,14 @@ function openQuickSheet(editTx, presetSeed) {
   const defaultAcc = seed?.account || lastCatAccMap[catKey] || accs[0] || "現金";
   const defaultToAcc = editTx?.toAccount || accs.find(a => a !== defaultAcc) || accs[0] || "現金";
 
+  if (seed?.currency && SUPPORTED_CURRENCIES.includes(seed.currency)) {
+    currentCurrency = seed.currency;
+    currencyManual = true;
+  } else {
+    currentCurrency = detectCurrencyByAccount(defaultAcc);
+    currencyManual = false;
+  }
+
   const accSel = document.getElementById("qe-acc-sel");
   const toSel = document.getElementById("qe-to-acc-sel");
   const optsHtml = accs.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join("");
@@ -1724,7 +1756,7 @@ function openQuickSheet(editTx, presetSeed) {
 
   const dateInp = document.getElementById("qe-date-inp");
   dateInp.value = normalizeDateForInput(editTx?.date || presetSeed?.date);
-  pendingInvoiceNo = (!editTx && presetSeed?.invoiceNo) ? String(presetSeed.invoiceNo).trim() : "";
+  pendingInvoiceNo = (!editTx && presetSeed?.invoiceNo) ? String(presetSeed.invoiceNo).trim() : (editTx?.invoiceNo || "");
   renderInvoiceBadge();
 
   document.getElementById("qe-date-today").className = `px-2 py-1 rounded-lg text-[11px] font-bold shrink-0 ${dateInp.value === formatIsoDate(new Date()) ? "btn-primary" : "btn-secondary"}`;
@@ -1784,7 +1816,10 @@ function renderPresetsBar() {
       calcExpr = String(p.amount || "");
       selectedMainCat = p.mainCat || selectedMainCat;
       selectedSubCat = p.subCat || selectedSubCat;
-      if (p.account) document.getElementById("qe-acc-sel").value = p.account;
+      if (p.account) {
+        document.getElementById("qe-acc-sel").value = p.account;
+        currencyManual = false;
+      }
       if (p.name) document.getElementById("qe-name-input").value = p.name;
       document.getElementById("qe-amount-display").textContent = calcExpr || "0";
       setQuickType(currentType);
@@ -1837,7 +1872,10 @@ function renderCategoryChips() {
       selectedMainCat = b.dataset.m;
       selectedSubCat = (cats[selectedMainCat]?.[0]) || "一般";
       const remembered = lastCatAccMap[`${selectedMainCat}::${selectedSubCat}`];
-      if (remembered) document.getElementById("qe-acc-sel").value = remembered;
+      if (remembered) {
+        document.getElementById("qe-acc-sel").value = remembered;
+        currencyManual = false;
+      }
       renderCategoryChips();
       updateQuickSummary();
     });
@@ -1847,7 +1885,10 @@ function renderCategoryChips() {
     b.addEventListener("click", () => {
       selectedSubCat = b.dataset.s;
       const remembered = lastCatAccMap[`${selectedMainCat}::${selectedSubCat}`];
-      if (remembered) document.getElementById("qe-acc-sel").value = remembered;
+      if (remembered) {
+        document.getElementById("qe-acc-sel").value = remembered;
+        currencyManual = false;
+      }
       renderCategoryChips();
       updateQuickSummary();
     });
@@ -1858,10 +1899,22 @@ function updateQuickSummary() {
   const acc = document.getElementById("qe-acc-sel")?.value || "現金";
   const toAcc = document.getElementById("qe-to-acc-sel")?.value || "";
   const accPart = currentType === "轉帳" ? `${acc} → ${toAcc}` : acc;
-  const cur = editingTxSnapshot?.currency || detectCurrencyByAccount(acc);
-  const curEl = document.getElementById("qe-cur-label");
-  if (curEl) curEl.textContent = cur;
-  document.getElementById("qe-sel-summary").textContent = `${currentType} · ${selectedMainCat} · ${selectedSubCat} · ${accPart}`;
+  if (!currencyManual) {
+    currentCurrency = detectCurrencyByAccount(acc);
+  }
+  syncCurrencySelectUI();
+  let fxHint = "";
+  if (currentCurrency !== "TWD") {
+    const val = /[+\-*/×÷]/.test(calcExpr) ? evaluateSafeMath(calcExpr) : parseFloat(calcExpr);
+    const fxRates = window.__FINANCE_APP__?.getState?.()?.forexRates || { JPY: 0.21, KRW: 0.024, USD: 32.2 };
+    const rate = fxRates[currentCurrency] || 1;
+    if (isFinite(val) && val > 0) {
+      fxHint = ` · 約 NT$ ${Math.round(val * rate).toLocaleString()}`;
+    } else {
+      fxHint = ` · 幣別 ${currentCurrency}`;
+    }
+  }
+  document.getElementById("qe-sel-summary").textContent = `${currentType} · ${selectedMainCat} · ${selectedSubCat} · ${accPart}${fxHint}`;
 }
 
 async function saveCurrentAsPreset() {
@@ -1898,6 +1951,7 @@ async function commitQuickTx(keepOpen) {
     return alert("請選擇兩個不同的轉出與轉入帳戶");
   }
 
+  const chosenCur = document.getElementById("qe-cur-sel")?.value || currentCurrency || detectCurrencyByAccount(acc);
   const nameVal = document.getElementById("qe-name-input").value.trim() || (currentType === "轉帳" ? `${acc}→${toAcc}` : selectedSubCat);
   const projVal = document.getElementById("qe-proj-sel").value || "";
   const tagsVal = document.getElementById("qe-tags-inp").value.trim() || "";
@@ -1925,7 +1979,7 @@ async function commitQuickTx(keepOpen) {
       type: currentType,
       account: acc,
       toAccount: toAcc,
-      currency: editingTxSnapshot.currency || detectCurrencyByAccount(acc),
+      currency: chosenCur,
       amount: amt,
       fee: feeVal,
       mainCat: selectedMainCat,
@@ -1937,6 +1991,7 @@ async function commitQuickTx(keepOpen) {
       ts: !isNaN(parsedTs) ? parsedTs : (editingTxSnapshot.ts || Date.now()),
       project: projVal,
       tags: tagsVal,
+      invoiceNo: pendingInvoiceNo || "",
       hasPhoto: pendingPhotoBlob ? true : (pendingPhotoRemoved ? false : !!editingTxSnapshot.hasPhoto),
       updatedAt: now.toISOString()
     };
@@ -1954,7 +2009,7 @@ async function commitQuickTx(keepOpen) {
       type: currentType,
       account: acc,
       toAccount: toAcc,
-      currency: detectCurrencyByAccount(acc),
+      currency: chosenCur,
       amount: amt,
       fee: feeVal,
       discount: 0,
@@ -1997,7 +2052,7 @@ async function commitQuickTx(keepOpen) {
     window.__FINANCE_APP__?.upsertLocalTx?.(finalTxRecord, bookId);
   }
 
-  window.showToast(`已儲存 ${currentType} $${amt.toLocaleString()}`);
+  window.showToast(`已儲存 ${currentType} ${chosenCur} ${amt.toLocaleString()}`);
 
   if (keepOpen) {
     calcExpr = "";
@@ -2020,6 +2075,7 @@ function goHome() {
   if (ledgerTab && !ledgerTab.classList.contains("active")) ledgerTab.click();
   goToToday();
 }
+window.__goHomeLedger = goHome;
 
 function goToToday() {
   selectedIsoDay = formatIsoDate(new Date());

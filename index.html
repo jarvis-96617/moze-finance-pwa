@@ -17,7 +17,6 @@
     (function () {
       var KEY = 'themeMode', mq = window.matchMedia('(prefers-color-scheme: dark)');
       function mode() { try { return localStorage.getItem(KEY) || 'auto'; } catch (e) { return 'auto'; } }
-      // 每次重新查詢系統外觀（iOS 主畫面 App 可能沿用舊的查詢結果）
       function sysDark() { try { return window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { return mq.matches; } }
       function isNight() { var h = new Date().getHours(); return h < 6 || h >= 18; }
       function apply() {
@@ -28,7 +27,6 @@
       }
       window.__applyTheme = apply; apply();
       if (mq.addEventListener) mq.addEventListener('change', apply); else if (mq.addListener) mq.addListener(apply);
-      // 回到前景 / 從背景還原 / 視窗大小改變時，重新判斷一次
       document.addEventListener('visibilitychange', function () { if (!document.hidden) apply(); });
       window.addEventListener('pageshow', apply);
       window.addEventListener('focus', apply);
@@ -94,7 +92,7 @@
         try { if (navigator.vibrate) { navigator.vibrate(ms || 8); return; } } catch (e) {}
         try { ensure(); lbl.click(); } catch (e) {}
       };
-      var LIGHT = '.qe-key-btn,.qe-type-btn,#qe-main-chips button,#qe-sub-chips button,.cal-day-btn,#qe-date-today,#qe-date-yest,.ftype-chip,#btn-jump-today,#btn-mode-day,#btn-mode-month,#btn-avatar,.cal-handle';
+      var LIGHT = '.qe-key-btn,.qe-type-btn,#qe-main-chips button,#qe-sub-chips button,.cal-day-btn,#qe-date-today,#qe-date-yest,.ftype-chip,#btn-jump-today,#btn-mode-day,#btn-mode-month,#btn-avatar,.cal-handle,#qe-cur-sel';
       var HEAVY = '#qe-save-btn,#qe-save-again-btn';
       document.addEventListener('click', function (e) {
         var t = e.target; if (!t || !t.closest) return;
@@ -123,13 +121,11 @@
   <script src="push-config.js?v=1"></script>
   <link rel="stylesheet" href="tailwind.css?v=1" onerror="window.__twFallback()">
   <script>
-    /* 預先編譯的 tailwind.css 載入失敗時，自動退回 CDN（確保 App 不會變成黑畫面） */
     window.__twFallback = function () {
       if (window.__twLoaded) return; window.__twLoaded = true;
       var s = document.createElement('script'); s.src = 'https://cdn.tailwindcss.com'; document.head.appendChild(s);
     };
     (function () {
-      var l = document.querySelector('link[href^="tailwind.css"]');
       fetch('tailwind.css?v=1', { method: 'HEAD' }).then(function (r) { if (!r.ok) window.__twFallback(); }).catch(function () {});
     })();
   </script>
@@ -313,7 +309,7 @@
     @keyframes fadeUp { from{opacity:0;transform:translateY(6px);} to{opacity:1;transform:none;} }
     @keyframes sheetUp { from{transform:translateY(28px);opacity:0;} to{transform:none;opacity:1;} }
 
-    .cur-chip { font-size:12px; line-height:1.1; padding:2px 6px; border-radius:6px; border:1px solid currentColor; font-weight:700; }
+    .cur-chip { font-size:11px; line-height:1.1; padding:2px 6px; border-radius:6px; border:1px solid currentColor; font-weight:700; display:inline-block; }
     .cur-TWD { color:var(--chip-twd); } .cur-JPY { color:var(--chip-jpy); } .cur-KRW { color:var(--chip-krw); } .cur-USD { color:var(--chip-usd); }
     #txt-total-salary { font-size:2.1rem; line-height:1.05; font-weight:800; }
 
@@ -332,49 +328,71 @@
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=13">
+  <link rel="stylesheet" href="modern-theme.css?v=14">
   <link rel="stylesheet" href="themes.css?v=3">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
-  <!-- 0. 開機載入動畫（進度條） -->
+  <!-- 0. 開機載入動畫（選項 B：Logo 外圈圓形進度環） -->
   <style>
     #boot-loader{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;
       background:radial-gradient(60% 45% at 15% 10%,rgba(127,181,176,.22),transparent 70%),radial-gradient(55% 45% at 90% 85%,rgba(139,152,194,.22),transparent 70%),#141b29;
       transition:opacity .35s ease;color:#f8fafc}
     #boot-loader.hide{opacity:0;pointer-events:none}
-    #boot-loader .boot-inner{width:min(280px,72vw);text-align:center}
-    #boot-loader .boot-logo{width:84px;height:84px;border-radius:24px;margin:0 auto 14px;box-shadow:0 14px 40px -10px rgba(0,0,0,.5)}
-    #boot-loader .boot-title{font-weight:800;font-size:18px;letter-spacing:-.02em;margin-bottom:18px}
-    #boot-loader .boot-track{height:6px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden}
-    #boot-bar{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#7fb5b0,#8ab0d8,#b3a6d4);transition:width .12s linear}
-    #boot-text{margin-top:12px;font-size:12px;color:#cbd5e1;min-height:16px}
-    @media (prefers-reduced-motion:reduce){#boot-loader,#boot-bar{transition:none}}
+    #boot-loader .boot-inner{width:min(280px,76vw);text-align:center}
+    #boot-loader .boot-ring-wrap{position:relative;width:116px;height:116px;margin:0 auto 14px;display:flex;align-items:center;justify-content:center}
+    #boot-loader .boot-ring-svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);overflow:visible}
+    #boot-loader .boot-ring-bg{fill:none;stroke:rgba(255,255,255,.14);stroke-width:5}
+    #boot-loader .boot-ring-fg{fill:none;stroke:url(#boot-ring-grad);stroke-width:5;stroke-linecap:round;transition:stroke-dashoffset .12s linear}
+    #boot-loader .boot-logo{width:84px;height:84px;border-radius:24px;box-shadow:0 14px 40px -10px rgba(0,0,0,.5);position:relative;z-index:1}
+    #boot-loader .boot-title{font-weight:800;font-size:18px;letter-spacing:-.02em;margin-bottom:6px}
+    #boot-pct{font-size:12px;font-weight:800;color:#7fb5b0;letter-spacing:.04em}
+    #boot-text{margin-top:8px;font-size:12px;color:#cbd5e1;min-height:16px}
+    @media (prefers-reduced-motion:reduce){#boot-loader,#boot-loader .boot-ring-fg{transition:none}}
   </style>
   <div id="boot-loader" role="status" aria-live="polite">
     <div class="boot-inner">
-      <img src="icon-192x192.png" class="boot-logo" alt="">
+      <div class="boot-ring-wrap">
+        <svg class="boot-ring-svg" viewBox="0 0 116 116" aria-hidden="true">
+          <defs>
+            <linearGradient id="boot-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#7fb5b0"/>
+              <stop offset="50%" stop-color="#8ab0d8"/>
+              <stop offset="100%" stop-color="#b3a6d4"/>
+            </linearGradient>
+          </defs>
+          <circle class="boot-ring-bg" cx="58" cy="58" r="52"/>
+          <circle id="boot-ring-fg" class="boot-ring-fg" cx="58" cy="58" r="52" stroke-dasharray="326.73" stroke-dashoffset="326.73"/>
+        </svg>
+        <img src="icon-192x192.png" class="boot-logo" alt="">
+      </div>
       <div class="boot-title">財務與記帳管家</div>
-      <div class="boot-track"><div id="boot-bar"></div></div>
+      <div id="boot-pct">0%</div>
       <div id="boot-text">正在準備…</div>
     </div>
   </div>
   <script>
     (function () {
-      var bar = document.getElementById("boot-bar"), txt = document.getElementById("boot-text"), box = document.getElementById("boot-loader");
+      var ring = document.getElementById("boot-ring-fg"), pctEl = document.getElementById("boot-pct"), txt = document.getElementById("boot-text"), box = document.getElementById("boot-loader");
+      var CIRC = 2 * Math.PI * 52;
       var p = 0, t0 = Date.now(), done = false, timer;
+      function setRing(pct) {
+        var clamped = Math.max(0, Math.min(100, pct));
+        if (ring) ring.style.strokeDashoffset = (CIRC * (1 - clamped / 100)).toFixed(2);
+        if (pctEl) pctEl.textContent = Math.round(clamped) + "%";
+      }
       function finish() {
         if (done) return; done = true; clearInterval(timer);
         var wait = Math.max(0, 350 - (Date.now() - t0));
         setTimeout(function () {
-          bar.style.width = "100%";
-          setTimeout(function () { box.classList.add("hide"); setTimeout(function () { box.remove(); }, 400); }, 180);
+          setRing(100);
+          setTimeout(function () { box.classList.add("hide"); setTimeout(function () { box.remove(); }, 400); }, 200);
         }, wait);
       }
       timer = setInterval(function () {
         var el = Date.now() - t0;
         p += (88 - p) * 0.045;
-        bar.style.width = p.toFixed(1) + "%";
+        setRing(p);
         if (!navigator.onLine) {
           txt.textContent = "目前為離線模式，正在載入本機資料…";
           if (el > 600) finish();
@@ -444,12 +462,12 @@
         </div>
 
         <div class="flex items-center gap-1.5 min-w-0">
-        <button id="btn-avatar" type="button" aria-label="帳號與頭像" class="avatar-btn shrink-0"><span id="avatar-slot"></span></button>
-        <button id="btn-book-picker" class="px-2.5 h-8 rounded-lg btn-secondary text-xs font-bold flex items-center gap-1 max-w-[132px] min-w-0">
-          <i data-lucide="book-open" class="w-3.5 h-3.5 text-cyan-400 shrink-0"></i>
-          <span id="txt-active-book" class="truncate">個人帳本</span>
-          <i data-lucide="chevrons-up-down" class="w-3 h-3 opacity-60 shrink-0"></i>
-        </button>
+          <button id="btn-avatar" type="button" aria-label="帳號與頭像" class="avatar-btn shrink-0"><span id="avatar-slot"></span></button>
+          <button id="btn-book-picker" class="px-2.5 h-8 rounded-lg btn-secondary text-xs font-bold flex items-center gap-1 max-w-[132px] min-w-0">
+            <i data-lucide="book-open" class="w-3.5 h-3.5 text-cyan-400 shrink-0"></i>
+            <span id="txt-active-book" class="truncate">個人帳本</span>
+            <i data-lucide="chevrons-up-down" class="w-3 h-3 opacity-60 shrink-0"></i>
+          </button>
         </div>
         <select id="select-book" aria-label="切換帳本" class="hidden"><option value="personal">個人帳本</option></select>
       </div>
@@ -472,7 +490,6 @@
 
       <!-- 分頁 1：明細 -->
       <section id="tab-ledger" class="tab-content space-y-2">
-        <!-- 全新帳號快速起步引導卡 -->
         <div id="starter-setup-banner" class="hidden glass-card p-3 space-y-2 border border-cyan-500/30 bg-cyan-500/10 text-xs">
           <div class="flex items-start justify-between gap-2">
             <div>
@@ -492,7 +509,6 @@
           <span class="text-xs text-indigo-400 font-semibold">共同帳本</span>
         </div>
 
-        <!-- 專案預算：主畫面只留一行摘要，完整內容在獨立頁面 -->
         <div id="project-budget-card" class="hidden">
           <button type="button" id="btn-toggle-projects" class="w-full flex items-center justify-between text-xs font-bold px-1 py-2 border-b text-slate-300">
             <span class="flex items-center gap-1.5">
@@ -509,7 +525,6 @@
           </button>
         </div>
 
-        <!-- 日曆選日 + 檢視模式切換 -->
         <div id="moze-calendar-card" class="glass-card p-2.5 space-y-1.5">
           <div class="flex items-center justify-between gap-1.5 pb-1.5 border-b">
             <button type="button" id="btn-toggle-calendar" class="flex items-center gap-1.5 text-xs font-extrabold text-cyan-400 py-0.5">
@@ -531,7 +546,6 @@
           <button type="button" id="cal-drag-handle" class="cal-handle" aria-label="下拉展開整月、上滑收合為一週"><span></span></button>
         </div>
 
-        <!-- 類型篩選 + 可展開的搜尋 -->
         <div class="glass-card p-2 space-y-1.5">
           <div id="tx-search-wrap" class="hidden relative pb-1.5 border-b">
             <input type="search" id="inp-tx-search" class="w-full pl-8 pr-2.5 py-1.5" placeholder="搜尋名稱、類別、商家或備註...">
@@ -539,12 +553,12 @@
           </div>
           <div class="flex items-center gap-1.5">
             <div id="tx-type-chips" class="flex items-center gap-1.5 overflow-x-auto text-xs flex-1 min-w-0">
-            <button data-ftype="ALL" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-primary font-bold">全部</button>
-            <button data-ftype="支出" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-secondary font-semibold">支出</button>
-            <button data-ftype="收入" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-secondary font-semibold">收入</button>
-            <button data-ftype="轉帳" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-secondary font-semibold">轉帳</button>
-            <button data-ftype="退款" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-secondary font-semibold">退款</button>
-          </div>
+              <button data-ftype="ALL" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-primary font-bold">全部</button>
+              <button data-ftype="支出" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-secondary font-semibold">支出</button>
+              <button data-ftype="收入" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-secondary font-semibold">收入</button>
+              <button data-ftype="轉帳" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-secondary font-semibold">轉帳</button>
+              <button data-ftype="退款" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-secondary font-semibold">退款</button>
+            </div>
             <button type="button" id="btn-toggle-search" aria-label="搜尋" class="shrink-0 p-1.5 rounded-lg btn-secondary"><i data-lucide="search" class="w-4 h-4"></i></button>
           </div>
         </div>
@@ -800,19 +814,18 @@
 
     <div id="toast"></div>
 
-    <!-- 底部五鍵導覽列 -->
-      <!-- 專案預算獨立頁面 -->
-  <div id="project-page" class="hidden fixed inset-0 z-[45] overflow-y-auto" style="background:var(--bg);padding-top:env(safe-area-inset-top,0px)">
-    <div class="max-w-3xl mx-auto px-3 pb-24">
-      <div class="sticky top-0 flex items-center justify-between py-3 border-b" style="background:var(--bg);z-index:2">
-        <button type="button" id="btn-project-back" class="flex items-center gap-1 text-sm font-bold" aria-label="返回"><i data-lucide="chevron-left" class="w-5 h-5"></i> 返回</button>
-        <h2 class="text-base font-extrabold">專案預算</h2>
-        <button type="button" id="btn-project-manage" class="text-xs font-bold px-2.5 py-1.5 rounded-lg btn-secondary">管理</button>
+    <!-- 專案預算獨立頁面 -->
+    <div id="project-page" class="hidden fixed inset-0 z-[45] overflow-y-auto" style="background:var(--bg);padding-top:env(safe-area-inset-top,0px)">
+      <div class="max-w-3xl mx-auto px-3 pb-24">
+        <div class="sticky top-0 flex items-center justify-between py-3 border-b" style="background:var(--bg);z-index:2">
+          <button type="button" id="btn-project-back" class="flex items-center gap-1 text-sm font-bold" aria-label="返回"><i data-lucide="chevron-left" class="w-5 h-5"></i> 返回</button>
+          <h2 class="text-base font-extrabold">專案預算</h2>
+          <button type="button" id="btn-project-manage" class="text-xs font-bold px-2.5 py-1.5 rounded-lg btn-secondary">管理</button>
+        </div>
+        <div id="project-budget-list" class="grid grid-cols-1 gap-2 pt-3"></div>
       </div>
-      <div id="project-budget-list" class="grid grid-cols-1 gap-2 pt-3"></div>
     </div>
-  </div>
-  <nav class="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-30 grid grid-cols-5 items-center gap-1">
+    <nav class="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-30 grid grid-cols-5 items-center gap-1">
       <button type="button" class="tabbar-item active" data-tab="tab-ledger">
         <i data-lucide="receipt-text" class="w-5 h-5"></i>
         <span>明細</span>
@@ -937,7 +950,6 @@
         <button aria-label="關閉視窗" onclick="document.getElementById('manage-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
 
-      <!-- 自訂類別 -->
       <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2 min-w-0">
         <div class="font-bold pb-1 border-b">自訂類別（新增 / 刪除）</div>
         <div class="flex gap-1.5 min-w-0">
@@ -955,7 +967,6 @@
         <div id="sub-cat-chips" class="flex flex-wrap gap-1.5 pt-1"></div>
       </div>
 
-      <!-- 專案與預算管理 -->
       <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2.5 min-w-0">
         <div class="font-bold pb-1 border-b">專案與預算管理</div>
         <div class="grid grid-cols-2 gap-1.5 min-w-0">
@@ -1001,7 +1012,6 @@
         <div id="manage-project-list" class="space-y-2 pt-1"></div>
       </div>
 
-      <!-- 共同帳本 -->
       <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2 min-w-0">
         <div class="font-bold pb-1 border-b">共同帳本（邀請另一半或家人帳號）</div>
         <div class="flex gap-1.5 min-w-0">
@@ -1016,7 +1026,6 @@
         <div id="my-shared-books-list" class="text-slate-400 space-y-1"></div>
       </div>
 
-      <!-- 進階整合：GAS 與 iOS 捷徑（預設收合） -->
       <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2 min-w-0">
         <button type="button" id="btn-toggle-adv-cfg" class="w-full flex items-center justify-between font-bold text-left">
           <span>進階整合：個人 Google Sheet (GAS) 與 iOS 捷徑</span>
@@ -1092,7 +1101,7 @@
         <h3 class="text-base font-bold" id="accounts-modal-title">編輯各帳戶金額</h3>
         <button aria-label="關閉視窗" onclick="document.getElementById('accounts-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
-      <div id="modal-accounts-inputs" class="space-y-3 text-xs"></div>
+      <div id="modal-accounts-inputs" class="space-y-2.5 text-xs"></div>
       <button id="btn-apply-accounts" class="w-full py-3 btn-primary font-bold rounded-2xl">套用帳戶金額</button>
     </div>
   </div>
@@ -1110,8 +1119,18 @@
           <option value="電子票證">電子票證</option><option value="證券">證券</option><option value="電子支付">電子支付</option><option value="專戶">專戶（不計入淨資產）</option>
         </select>
       </div>
-      <div><span class="text-slate-400">帳戶名稱</span><input type="text" id="new-acc-name" class="w-full p-2 mt-1" placeholder="例如：薪轉銀行、常用信用卡"></div>
-      <div><span class="text-slate-400">初始/當月金額</span><input type="number" inputmode="decimal" id="new-acc-val" class="w-full p-2 mt-1" value="0"></div>
+      <div class="grid grid-cols-3 gap-2">
+        <div class="col-span-2"><span class="text-slate-400">帳戶名稱</span><input type="text" id="new-acc-name" class="w-full p-2 mt-1" placeholder="例如：薪轉銀行、日幣現金"></div>
+        <div><span class="text-slate-400">幣別</span>
+          <select id="new-acc-cur" class="w-full p-2 mt-1 font-bold">
+            <option value="TWD">TWD 台幣</option>
+            <option value="JPY">JPY 日幣</option>
+            <option value="KRW">KRW 韓幣</option>
+            <option value="USD">USD 美元</option>
+          </select>
+        </div>
+      </div>
+      <div><span class="text-slate-400">初始/當月金額（依所選幣別）</span><input type="number" inputmode="decimal" id="new-acc-val" class="w-full p-2 mt-1" value="0"></div>
       <div id="new-acc-card-box" class="hidden space-y-2.5 p-2.5 rounded-xl border border-amber-500/30 bg-amber-500/5">
         <div class="font-bold text-amber-400">信用卡設定（會同步出現在「卡費補水」）</div>
         <div class="grid grid-cols-2 gap-2">
@@ -1228,6 +1247,18 @@
     let projectCollapsed = (() => {
       try { return localStorage.getItem(PROJ_COLLAPSED_KEY) !== "0"; } catch (e) { return true; }
     })();
+
+    function detectAccountCurrency(acc) {
+      if (!acc) return "TWD";
+      if (typeof acc === "object" && acc.currency && ["TWD", "JPY", "KRW", "USD"].includes(acc.currency)) {
+        return acc.currency;
+      }
+      const name = typeof acc === "string" ? acc : (acc.name || "");
+      if (name.includes("日幣") || name.includes("日圓") || name.includes("JPY")) return "JPY";
+      if (name.includes("韓幣") || name.includes("韓元") || name.includes("KRW")) return "KRW";
+      if (name.includes("美金") || name.includes("美元") || name.includes("USD")) return "USD";
+      return "TWD";
+    }
 
     function notifyRender() {
       window.dispatchEvent(new CustomEvent("finance:render"));
@@ -1455,7 +1486,6 @@
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
 
-    // 離線且曾登入時，提前顯示主畫面快取，不被登入頁擋住
     function bootOfflineCachePreview() {
       if (offlinePreviewBooted || currentUser || navigator.onLine || !hasCachedSession()) return;
       offlinePreviewBooted = true;
@@ -1546,9 +1576,9 @@
       const zeros = () => Array(len).fill(0);
       if (!globalData.assets.accounts.length) {
         globalData.assets.accounts.push(
-          { category: "現金", name: "現金", values: zeros() },
-          { category: "銀行", name: "常用銀行帳戶", values: zeros() },
-          { category: "信用卡", name: "常用信用卡", values: zeros() }
+          { category: "現金", name: "現金", currency: "TWD", values: zeros() },
+          { category: "銀行", name: "常用銀行帳戶", currency: "TWD", values: zeros() },
+          { category: "信用卡", name: "常用信用卡", currency: "TWD", values: zeros() }
         );
       }
       await saveOverviewCloud();
@@ -2042,7 +2072,6 @@
       { id: "luna", name: "專用基金提撥", type: "alloc" }
     ];
 
-    // 取得目前的項目設定（沒設定過就用預設 8 項；缺少的預設項目會自動補回）
     function getSalaryItems() {
       const stored = Array.isArray(globalData?.salaryItems) ? globalData.salaryItems : [];
       const out = [], seen = new Set();
@@ -2081,7 +2110,6 @@
       return salarySummarize(getSalaryItems(), it => s[it.id]?.[mIdx]);
     }
 
-    // 把「實發總薪資」「剩餘活存」寫回 salary.totalSalary / savings（其他功能如月結精靈會讀這兩欄）
     function syncSalaryTotals(mIdx) {
       if (!globalData.salary) globalData.salary = {};
       const s = globalData.salary;
@@ -2096,7 +2124,6 @@
       return c;
     }
 
-    // 新增月份（排在最後）：沿用上個月的所有薪資項目金額當範本
     function salaryCarryToNewMonth(prevIdx, newIdx) {
       if (!globalData.salary) globalData.salary = {};
       const s = globalData.salary;
@@ -2112,7 +2139,6 @@
       syncSalaryTotals(newIdx);
     }
 
-    // 補齊過去月份（插在中間）：用前一個月的金額當範本
     function salaryTemplateFromPrevious(idx) {
       const s = globalData.salary;
       if (!s) return;
@@ -2149,7 +2175,6 @@
       document.getElementById("txt-savings").textContent = fmtSalaryNum(c.savings);
     }
 
-    /* --- 編輯薪資彈窗（以草稿編輯，按「套用薪資」才會存） --- */
     let salDraft = null;
 
     function openSalaryEditor() {
@@ -2181,30 +2206,30 @@
       document.getElementById("salary-edit-list").innerHTML = visible.map(it => {
         const v = salDraft.vals[it.id] || 0;
         return `
-          <div class="sal-edit-row sal-${it.type}" data-id="${window.esc(it.id)}">
-            <div class="flex gap-1.5">
-              <input type="text" class="sal-name-inp flex-1 min-w-0 p-2" maxlength="20" placeholder="項目名稱，例如：獎金、勞健保、車貸" value="${window.esc(it.name)}">
-              <select class="sal-type-sel p-2" aria-label="項目類型">${typeOpts(it.type)}</select>
-            </div>
-            <div class="flex gap-1.5 mt-1.5">
-              <input type="number" inputmode="decimal" class="sal-amt-inp flex-1 min-w-0 p-2" placeholder="0" value="${v === 0 ? "" : v}">
-              <button type="button" class="sal-hide-btn btn-secondary px-3 rounded-lg font-semibold" data-id="${window.esc(it.id)}">隱藏</button>
-              ${it.builtin ? "" : `<button type="button" class="sal-del-btn btn-secondary px-3 rounded-lg font-semibold text-rose-400" data-id="${window.esc(it.id)}">刪除</button>`}
-            </div>
-          </div>`;
+        <div class="sal-edit-row sal-${it.type}" data-id="${window.esc(it.id)}">
+          <div class="flex gap-1.5">
+            <input type="text" class="sal-name-inp flex-1 min-w-0 p-2" maxlength="20" placeholder="項目名稱，例如：獎金、勞健保、車貸" value="${window.esc(it.name)}">
+            <select class="sal-type-sel p-2" aria-label="項目類型">${typeOpts(it.type)}</select>
+          </div>
+          <div class="flex gap-1.5 mt-1.5">
+            <input type="number" inputmode="decimal" class="sal-amt-inp flex-1 min-w-0 p-2" placeholder="0" value="${v === 0 ? "" : v}">
+            <button type="button" class="sal-hide-btn btn-secondary px-3 rounded-lg font-semibold" data-id="${window.esc(it.id)}">隱藏</button>
+            ${it.builtin ? "" : `<button type="button" class="sal-del-btn btn-secondary px-3 rounded-lg font-semibold text-rose-400" data-id="${window.esc(it.id)}">刪除</button>`}
+          </div>
+        </div>`;
       }).join("") || '<div class="text-slate-400 py-2 text-center">目前沒有項目，請按下方「＋ 新增項目」。</div>';
 
       const hbox = document.getElementById("salary-hidden-box");
       if (hidden.length) {
         hbox.classList.remove("hidden");
         hbox.innerHTML = '<div class="text-slate-400 font-semibold">已隱藏的項目（不列入計算）</div>' + hidden.map(it => `
-          <div class="flex items-center justify-between gap-2 p-2 rounded-xl sal-hidden-row">
-            <span class="truncate">${window.esc(it.name)}<span class="text-slate-400 ml-1">· ${SALARY_TYPES[it.type].label}</span></span>
-            <span class="flex gap-1.5 shrink-0">
-              <button type="button" class="sal-show-btn btn-secondary px-3 py-1 rounded-lg font-semibold" data-id="${window.esc(it.id)}">顯示</button>
-              ${it.builtin ? "" : `<button type="button" class="sal-del-btn btn-secondary px-3 py-1 rounded-lg font-semibold text-rose-400" data-id="${window.esc(it.id)}">刪除</button>`}
-            </span>
-          </div>`).join("");
+        <div class="flex items-center justify-between gap-2 p-2 rounded-xl sal-hidden-row">
+          <span class="truncate">${window.esc(it.name)}<span class="text-slate-400 ml-1">· ${SALARY_TYPES[it.type].label}</span></span>
+          <span class="flex gap-1.5 shrink-0">
+            <button type="button" class="sal-show-btn btn-secondary px-3 py-1 rounded-lg font-semibold" data-id="${window.esc(it.id)}">顯示</button>
+            ${it.builtin ? "" : `<button type="button" class="sal-del-btn btn-secondary px-3 py-1 rounded-lg font-semibold text-rose-400" data-id="${window.esc(it.id)}">刪除</button>`}
+          </span>
+        </div>`).join("");
       } else {
         hbox.classList.add("hidden");
         hbox.innerHTML = "";
@@ -2307,8 +2332,6 @@
       window.showToast("已更新薪資分配");
     }
 
-    /* ---------- 依明細日期自動補齊月份清單 ---------- */
-    // 掃描已載入的明細，把「有資料但月份清單沒有」的月份補進 assets.months（只補到本月，不補未來月份）
     async function syncMonthsWithTransactions() {
       const months = globalData?.assets?.months;
       if (!Array.isArray(months) || !months.length) return 0;
@@ -2933,11 +2956,26 @@
       } catch (e) { window.showToast("同步連線失敗", true); }
     });
 
-    document.getElementById("btn-add-account-modal").addEventListener("click", () => document.getElementById("add-account-modal").classList.remove("hidden"));
+    document.getElementById("new-acc-name")?.addEventListener("input", (e) => {
+      const curSel = document.getElementById("new-acc-cur");
+      if (curSel && !curSel.dataset.touched) {
+        curSel.value = detectAccountCurrency(e.target.value);
+      }
+    });
+    document.getElementById("new-acc-cur")?.addEventListener("change", (e) => {
+      e.target.dataset.touched = "1";
+    });
+
+    document.getElementById("btn-add-account-modal").addEventListener("click", () => {
+      const curSel = document.getElementById("new-acc-cur");
+      if (curSel) { curSel.value = "TWD"; delete curSel.dataset.touched; }
+      document.getElementById("add-account-modal").classList.remove("hidden");
+    });
     document.getElementById("btn-confirm-add-account").addEventListener("click", async () => {
       const cat = document.getElementById("new-acc-cat").value;
       const nameInp = document.getElementById("new-acc-name");
       const name = nameInp.value.trim();
+      const cur = document.getElementById("new-acc-cur")?.value || detectAccountCurrency(name);
       const rawVal = parseFloat(document.getElementById("new-acc-val").value);
       const val = isNaN(rawVal) ? 0 : rawVal;
       if (!name) {
@@ -2977,7 +3015,10 @@
       try {
         const len = (globalData.assets.months || []).length || 1;
         const vals = Array(len).fill(0); vals[len - 1] = val;
-        globalData.assets.accounts.push({ category: cat, name, values: vals, ...(cardCfg ? { card: cardCfg } : {}) });
+        globalData.assets.accounts.push({
+          category: cat, name, currency: cur, values: vals,
+          ...(cardCfg ? { closingDay: cardCfg.closingDay, dueDay: cardCfg.dueDay, card: cardCfg } : {})
+        });
         await saveOverviewCloud();
         document.getElementById("add-account-modal").classList.add("hidden");
         nameInp.value = "";
@@ -2985,7 +3026,7 @@
         document.getElementById("new-acc-closing").value = "";
         document.getElementById("new-acc-due").value = "";
         renderAll();
-        window.showToast(`已新增${cat}帳戶「${name}」`);
+        window.showToast(`已新增${cat}帳戶「${name}」（${cur}）`);
       } catch (err) {
         window.showToast("新增帳戶失敗：" + ((err && err.message) || "請檢查網路或權限"), true);
       } finally {
@@ -3009,6 +3050,8 @@
     function openAddAccount(cat) {
       const sel = document.getElementById("new-acc-cat");
       if (sel && cat) sel.value = cat;
+      const curSel = document.getElementById("new-acc-cur");
+      if (curSel) { curSel.value = "TWD"; delete curSel.dataset.touched; }
       refreshNewAccCardBox();
       document.getElementById("add-account-modal").classList.remove("hidden");
       setTimeout(() => document.getElementById("new-acc-name")?.focus(), 50);
@@ -3080,17 +3123,36 @@
       const box = document.getElementById("modal-accounts-inputs"); box.innerHTML = "";
       (globalData?.assets?.accounts || []).forEach(acc => {
         if (hiddenAccounts.includes(acc.name) || ["股票代號", "股票名", "現值"].includes(acc.name) || acc.name.includes(".TW")) return;
-        box.innerHTML += `<div class="flex justify-between items-center gap-2 py-0.5"><label class="truncate flex-1 font-medium">${window.esc(acc.name)}</label><input type="number" inputmode="decimal" step="any" data-acc="${window.esc(acc.name)}" value="${acc.values?.[mIdx] ?? 0}" class="acc-edit-inp w-24 p-1.5 text-right"><button type="button" data-delacc="${window.esc(acc.name)}" class="del-acc shrink-0 px-2.5 py-1 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-400 font-bold">刪除</button></div>`;
+        const cur = detectAccountCurrency(acc);
+        box.innerHTML += `
+          <div class="flex justify-between items-center gap-2 py-0.5">
+            <div class="flex items-center gap-1.5 min-w-0 flex-1">
+              <label class="truncate font-medium">${window.esc(acc.name)}</label>
+              <select data-acccur="${window.esc(acc.name)}" aria-label="${window.esc(acc.name)} 幣別" class="acc-cur-sel cur-chip cur-${cur} px-1.5 py-0.5 text-[11px] font-bold shrink-0" style="background:var(--btn-sec-bg)">
+                ${["TWD", "JPY", "KRW", "USD"].map(c => `<option value="${c}" ${c === cur ? "selected" : ""}>${c}</option>`).join("")}
+              </select>
+            </div>
+            <input type="number" inputmode="decimal" step="any" data-acc="${window.esc(acc.name)}" value="${acc.values?.[mIdx] ?? 0}" class="acc-edit-inp w-24 p-1.5 text-right">
+            <button type="button" data-delacc="${window.esc(acc.name)}" class="del-acc shrink-0 px-2.5 py-1 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-400 font-bold">刪除</button>
+          </div>`;
       });
       if (!box.innerHTML) box.innerHTML = `<div class="text-slate-400 text-center py-3">尚未建立任何帳戶</div>`;
     }
+    document.getElementById("modal-accounts-inputs").addEventListener("change", (e) => {
+      const sel = e.target.closest(".acc-cur-sel");
+      if (!sel) return;
+      sel.className = `acc-cur-sel cur-chip cur-${sel.value} px-1.5 py-0.5 text-[11px] font-bold shrink-0`;
+    });
     document.getElementById("modal-accounts-inputs").addEventListener("click", async (e) => {
       const btn = e.target.closest(".del-acc"); if (!btn) return;
-      // 先保留已輸入但尚未套用的金額
       const mIdx = parseInt(selectMonth.value || "0", 10);
       document.querySelectorAll(".acc-edit-inp").forEach(inp => {
         const acc = (globalData.assets.accounts || []).find(a => a.name === inp.dataset.acc);
         if (acc && inp.value !== "") acc.values[mIdx] = parseFloat(inp.value) || 0;
+      });
+      document.querySelectorAll(".acc-cur-sel").forEach(sel => {
+        const acc = (globalData.assets.accounts || []).find(a => a.name === sel.dataset.acccur);
+        if (acc) acc.currency = sel.value;
       });
       if (await deleteAccountByName(btn.dataset.delacc)) buildAccountsEditor();
     });
@@ -3141,6 +3203,10 @@
       document.querySelectorAll(".acc-edit-inp").forEach(inp => {
         const acc = (globalData.assets.accounts || []).find(a => a.name === inp.dataset.acc);
         if (acc) acc.values[mIdx] = parseFloat(inp.value) || 0;
+      });
+      document.querySelectorAll(".acc-cur-sel").forEach(sel => {
+        const acc = (globalData.assets.accounts || []).find(a => a.name === sel.dataset.acccur);
+        if (acc) acc.currency = sel.value;
       });
       await saveOverviewCloud(); document.getElementById("accounts-modal").classList.add("hidden");
       renderAll(); window.showToast("已更新月初快照餘額");
@@ -3487,8 +3553,8 @@
     })();
   </script>
 
-  <script type="module" src="./stage3-addons.js?v=23"></script>
-  <script type="module" src="./quick-entry.js?v=20"></script>
-  <script type="module" src="./features.js?v=2"></script>
+  <script type="module" src="./stage3-addons.js?v=24"></script>
+  <script type="module" src="./quick-entry.js?v=21"></script>
+  <script type="module" src="./features.js?v=3"></script>
 </body>
 </html>

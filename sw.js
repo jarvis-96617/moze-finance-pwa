@@ -1,24 +1,22 @@
-const CACHE_NAME = "finance-pwa-v28";
+const CACHE_NAME = "finance-pwa-v29";
 const CDN_CACHE = "finance-cdn-v1";
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./quick-entry.js?v=19",
-  "./stage3-addons.js?v=19",
-  "./modern-theme.css?v=12",
+  "./quick-entry.js?v=21",
+  "./stage3-addons.js?v=24",
+  "./modern-theme.css?v=14",
   "./themes.css?v=3",
   "./themes.js?v=1",
   "./layout.js?v=1",
-  "./features.js?v=2",
+  "./features.js?v=3",
   "./push-config.js?v=1",
   "./tailwind.css?v=1",
   "./icon-192x192.png",
   "./icon-512x512.png"
 ];
 
-// 離線必備的第三方元件（Tailwind、圖示、Firebase 模組）。
-// 舊版 SW 會略過這些請求，離線時程式整個載入失敗 → 黑畫面。
 const CDN_ASSETS = [
   { url: "https://cdn.tailwindcss.com", mode: "no-cors" },
   { url: "https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js", mode: "no-cors" },
@@ -29,8 +27,8 @@ const CDN_ASSETS = [
 
 function isCdn(url) {
   return url.hostname === "cdn.tailwindcss.com" ||
-    url.hostname === "unpkg.com" ||
-    (url.hostname === "www.gstatic.com" && url.pathname.startsWith("/firebasejs/"));
+         url.hostname === "unpkg.com" ||
+         (url.hostname === "www.gstatic.com" && url.pathname.startsWith("/firebasejs/"));
 }
 
 self.addEventListener("install", (event) => {
@@ -73,7 +71,6 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  // 第三方元件：快取優先 + 背景更新（離線也能載入）
   if (isCdn(url)) {
     event.respondWith((async () => {
       const cache = await caches.open(CDN_CACHE);
@@ -88,7 +85,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Firebase / Google API / 匯率 / GAS：不攔截
   if (
     url.hostname.includes("googleapis.com") ||
     url.hostname.includes("gstatic.com") ||
