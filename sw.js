@@ -10,7 +10,7 @@ const CORE_ASSETS = [
   "./themes.css?v=3",
   "./themes.js?v=1",
   "./layout.js?v=1",
-  "./features.js?v=1",
+  "./features.js?v=2",
   "./push-config.js?v=1",
   "./tailwind.css?v=1",
   "./icon-192x192.png",

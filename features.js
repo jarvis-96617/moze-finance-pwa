@@ -83,6 +83,34 @@ const allCards = () => (S().globalData?.assets?.accounts || [])
   .filter((a) => a.category === "信用卡" && a.closingDay && !(S().hiddenAccounts || []).includes(a.name))
   .map(cardStatus).filter(Boolean);
 
+const unsetCards = () => (S().globalData?.assets?.accounts || [])
+  .filter((a) => a.category === "信用卡" && !a.closingDay && !(S().hiddenAccounts || []).includes(a.name));
+
+function openCardSettings(name) {
+  const acc = (S().globalData?.assets?.accounts || []).find((a) => a.name === name); if (!acc) return;
+  openSheet(`${sheetHead("設定結帳日／繳款日")}
+    <div class="font-bold">${esc(name)}</div>
+    <p class="text-xs text-slate-400">結帳日＝每月帳單截止的日子；繳款日＝每月最後要繳錢的日子。例如結帳日 5 號、繳款日 20 號。</p>
+    <label class="block"><span class="text-slate-400">結帳日（每月幾號，1–31）</span><input id="cs-close" type="number" inputmode="numeric" min="1" max="31" class="w-full p-2 mt-1" value="${acc.closingDay || ""}"></label>
+    <label class="block"><span class="text-slate-400">繳款日（每月幾號，1–31）</span><input id="cs-due" type="number" inputmode="numeric" min="1" max="31" class="w-full p-2 mt-1" value="${acc.dueDay || ""}"></label>
+    <button type="button" id="cs-ok" class="w-full py-2.5 rounded-xl btn-primary font-bold">儲存</button>`, (m) => {
+    bindClose(m);
+    m.querySelector("#cs-ok").addEventListener("click", async (ev) => {
+      const c = parseInt(m.querySelector("#cs-close").value, 10), d = parseInt(m.querySelector("#cs-due").value, 10);
+      const ok = (n) => Number.isInteger(n) && n >= 1 && n <= 31;
+      if (!ok(c)) return window.showToast("結帳日請填 1–31", true);
+      if (m.querySelector("#cs-due").value !== "" && !ok(d)) return window.showToast("繳款日請填 1–31", true);
+      ev.target.disabled = true;
+      acc.closingDay = c; acc.dueDay = ok(d) ? d : null;
+      try {
+        await window.__FINANCE_APP__.saveOverview();
+        window.__FINANCE_APP__.rerender();
+        window.showToast("已儲存"); closeSheet(); ensureCardMonths().then(renderNotifPage); renderNotifPage();
+      } catch (e) { window.showToast("儲存失敗：" + (e.message || e), true); ev.target.disabled = false; }
+    });
+  });
+}
+
 const loadedMonths = new Set();
 async function ensureCardMonths() {
   const T = today0(); const need = [];
@@ -206,7 +234,9 @@ function renderNotifPage() {
     h += cards.length ? cards.map((c) => {
       const st = c.owe > 0 ? (c.daysLeft !== null && c.daysLeft < 0 ? `<span style="color:var(--red)">逾期</span>` : "待繳") : "已繳／無帳單";
       return row(`<div class="min-w-0"><div class="font-bold truncate">${esc(c.acc.name)}</div><div class="text-[11px] text-slate-400">${st}${c.due ? "・截止 " + isoOf(c.due).slice(5).replace("-", "/") : ""}・未出帳 ${money(c.unbilled)}</div></div><div class="text-right shrink-0"><div class="font-bold" style="color:${c.owe > 0 ? "var(--red)" : "inherit"}">${money(c.owe)}</div><div class="text-[11px] text-slate-400">已出帳</div></div>`, `data-card="${esc(c.acc.name)}"`);
-    }).join("") : `<div class="text-xs text-slate-400 py-3">尚未設定結帳日的信用卡。到「資產 → 新增帳戶 → 信用卡」填入結帳日與繳款日即可。</div>`;
+    }).join("") : "";
+    h += unsetCards().map((a) => row(`<div class="min-w-0"><div class="font-bold truncate">${esc(a.name)}</div><div class="text-[11px]" style="color:var(--amber)">尚未設定結帳日，點此設定</div></div><i data-lucide="chevron-right" class="w-4 h-4 opacity-60 shrink-0"></i>`, `data-setcard="${esc(a.name)}"`)).join("");
+    if (!cards.length && !unsetCards().length) h += `<div class="text-xs text-slate-400 py-3">目前沒有信用卡帳戶。</div>`;
   }
   if (f === "all" || f === "recv") {
     const open = proxies.filter((p) => proxyRemain(p) > 0);
@@ -222,6 +252,8 @@ function renderNotifPage() {
   $("btn-proxy-add")?.addEventListener("click", openProxyAdd);
   $("btn-proxy-repay")?.addEventListener("click", () => openRepay());
   box.querySelectorAll("[data-card]").forEach((b) => b.addEventListener("click", () => openCardDetail(b.dataset.card)));
+  box.querySelectorAll("[data-setcard]").forEach((b) => b.addEventListener("click", () => openCardSettings(b.dataset.setcard)));
+  icons();
   box.querySelectorAll("[data-proxy]").forEach((b) => b.addEventListener("click", () => openRepay(b.dataset.proxy)));
   document.querySelectorAll("#notif-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.f === f));
   refreshBadge();
@@ -285,12 +317,14 @@ function openCardDetail(name) {
       <div class="p-2 rounded-xl" style="background:var(--slate-bg)"><div class="text-[11px] text-slate-400">已出帳待繳</div><div class="font-extrabold text-base" style="color:${c.owe ? "var(--red)" : "inherit"}">${money(c.owe)}</div></div>
       <div class="p-2 rounded-xl" style="background:var(--slate-bg)"><div class="text-[11px] text-slate-400">未出帳（本期累積）</div><div class="font-extrabold text-base">${money(c.unbilled)}</div></div>
     </div>
+    <button type="button" id="cd-edit" class="w-full py-2 rounded-xl btn-secondary text-xs font-bold">修改結帳日／繳款日（目前 ${c.acc.closingDay} 號／${c.acc.dueDay ? c.acc.dueDay + " 號" : "未設"}）</button>
     <div class="text-[11px] text-slate-400 leading-relaxed">上次結帳日 ${fmt(c.L)}（帳單區間 ${fmt(new Date(c.P.getTime() + 86400000))} ~ ${fmt(c.L)}），帳單合計 ${money(c.billedSpend)}，結帳後已繳 ${money(c.payAfter)}；繳款截止 ${fmt(c.due)}。<br>繳款請用「轉帳（銀行→信用卡）」記錄，才不會被當成支出。</div>
     <div class="p-2.5 rounded-xl border space-y-1.5"><div class="font-bold text-xs">對帳：輸入銀行帳單實際金額</div>
       <div class="flex gap-2"><input id="bill-actual" type="number" inputmode="decimal" class="flex-1 p-2" value="${c.actual || ""}" placeholder="例如 12345"><button id="bill-save" type="button" class="px-3 rounded-xl btn-primary font-bold">比對</button></div>
       ${diff === null ? "" : `<div class="text-xs" style="color:${Math.abs(diff) < 1 ? "var(--green)" : "var(--red)"}">${Math.abs(diff) < 1 ? "與記帳完全吻合" : `銀行金額比記帳${diff > 0 ? "多" : "少"} ${money(Math.abs(diff))}，${diff > 0 ? "可能漏記消費" : "可能有入帳日差異或多記"}`}</div>`}</div>
     <div class="font-bold text-xs pt-1">本期與上期明細（點「入帳日」可改歸屬）</div><div>${rows || '<div class="text-xs text-slate-400 py-2">沒有資料</div>'}</div>`, (m) => {
     bindClose(m);
+    m.querySelector("#cd-edit").addEventListener("click", () => openCardSettings(name));
     m.querySelector("#bill-save").addEventListener("click", async () => {
       const v = parseFloat(m.querySelector("#bill-actual").value);
       await saveFeat({ billActual: { ...(feat.billActual || {}), [c.key]: isNaN(v) ? null : v } });
