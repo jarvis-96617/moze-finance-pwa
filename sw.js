@@ -1,4 +1,4 @@
-const CACHE_NAME = "finance-pwa-v32";
+const CACHE_NAME = "finance-pwa-v33";
 const CDN_CACHE = "finance-cdn-v1";
 const CORE_ASSETS = [
   "./",

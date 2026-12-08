@@ -370,27 +370,27 @@
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
-  <!-- 0. 開機載入動畫（選項 B：Logo 外圈圓形進度環） -->
+  <!-- 0. 開機載入動畫（選項 B：加粗大外圈進度環 + Icon 隨進度淡化） -->
   <style>
     #boot-loader{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;
       background:radial-gradient(60% 45% at 15% 10%,rgba(127,181,176,.22),transparent 70%),radial-gradient(55% 45% at 90% 85%,rgba(139,152,194,.22),transparent 70%),#141b29;
       transition:opacity .35s ease;color:#f8fafc}
     #boot-loader.hide{opacity:0;pointer-events:none}
     #boot-loader .boot-inner{width:min(280px,76vw);text-align:center}
-    #boot-loader .boot-ring-wrap{position:relative;width:116px;height:116px;margin:0 auto 14px;display:flex;align-items:center;justify-content:center}
+    #boot-loader .boot-ring-wrap{position:relative;width:148px;height:148px;margin:0 auto 16px;display:flex;align-items:center;justify-content:center}
     #boot-loader .boot-ring-svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);overflow:visible}
-    #boot-loader .boot-ring-bg{fill:none;stroke:rgba(255,255,255,.14);stroke-width:5}
-    #boot-loader .boot-ring-fg{fill:none;stroke:url(#boot-ring-grad);stroke-width:5;stroke-linecap:round;transition:stroke-dashoffset .12s linear}
-    #boot-loader .boot-logo{width:84px;height:84px;border-radius:24px;box-shadow:0 14px 40px -10px rgba(0,0,0,.5);position:relative;z-index:1}
+    #boot-loader .boot-ring-bg{fill:none;stroke:rgba(255,255,255,.14);stroke-width:7.5}
+    #boot-loader .boot-ring-fg{fill:none;stroke:url(#boot-ring-grad);stroke-width:7.5;stroke-linecap:round;transition:stroke-dashoffset .12s linear}
+    #boot-loader .boot-logo{width:78px;height:78px;border-radius:22px;box-shadow:0 14px 40px -10px rgba(0,0,0,.5);position:relative;z-index:1;transition:opacity .12s linear,transform .12s linear}
     #boot-loader .boot-title{font-weight:800;font-size:18px;letter-spacing:-.02em;margin-bottom:6px}
     #boot-pct{font-size:12px;font-weight:800;color:#7fb5b0;letter-spacing:.04em}
     #boot-text{margin-top:8px;font-size:12px;color:#cbd5e1;min-height:16px}
-    @media (prefers-reduced-motion:reduce){#boot-loader,#boot-loader .boot-ring-fg{transition:none}}
+    @media (prefers-reduced-motion:reduce){#boot-loader,#boot-loader .boot-ring-fg,#boot-loader .boot-logo{transition:none}}
   </style>
   <div id="boot-loader" role="status" aria-live="polite">
     <div class="boot-inner">
       <div class="boot-ring-wrap">
-        <svg class="boot-ring-svg" viewBox="0 0 116 116" aria-hidden="true">
+        <svg class="boot-ring-svg" viewBox="0 0 148 148" aria-hidden="true">
           <defs>
             <linearGradient id="boot-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stop-color="#7fb5b0"/>
@@ -398,10 +398,10 @@
               <stop offset="100%" stop-color="#b3a6d4"/>
             </linearGradient>
           </defs>
-          <circle class="boot-ring-bg" cx="58" cy="58" r="52"/>
-          <circle id="boot-ring-fg" class="boot-ring-fg" cx="58" cy="58" r="52" stroke-dasharray="326.73" stroke-dashoffset="326.73"/>
+          <circle class="boot-ring-bg" cx="74" cy="74" r="66"/>
+          <circle id="boot-ring-fg" class="boot-ring-fg" cx="74" cy="74" r="66" stroke-dasharray="414.69" stroke-dashoffset="414.69"/>
         </svg>
-        <img src="icon-192x192.png" class="boot-logo" alt="">
+        <img id="boot-logo" src="icon-192x192.png" class="boot-logo" alt="">
       </div>
       <div class="boot-title">財務與記帳管家</div>
       <div id="boot-pct">0%</div>
@@ -410,12 +410,17 @@
   </div>
   <script>
     (function () {
-      var ring = document.getElementById("boot-ring-fg"), pctEl = document.getElementById("boot-pct"), txt = document.getElementById("boot-text"), box = document.getElementById("boot-loader");
-      var CIRC = 2 * Math.PI * 52;
+      var ring = document.getElementById("boot-ring-fg"), logo = document.getElementById("boot-logo"), pctEl = document.getElementById("boot-pct"), txt = document.getElementById("boot-text"), box = document.getElementById("boot-loader");
+      var CIRC = 2 * Math.PI * 66;
       var p = 0, t0 = Date.now(), done = false, timer;
       function setRing(pct) {
         var clamped = Math.max(0, Math.min(100, pct));
-        if (ring) ring.style.strokeDashoffset = (CIRC * (1 - clamped / 100)).toFixed(2);
+        var ratio = clamped / 100;
+        if (ring) ring.style.strokeDashoffset = (CIRC * (1 - ratio)).toFixed(2);
+        if (logo) {
+          logo.style.opacity = Math.max(0, 1 - ratio).toFixed(3);
+          logo.style.transform = "scale(" + (1 - ratio * 0.08).toFixed(3) + ")";
+        }
         if (pctEl) pctEl.textContent = Math.round(clamped) + "%";
       }
       function finish() {
