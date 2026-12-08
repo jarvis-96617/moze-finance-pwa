@@ -711,6 +711,14 @@
             <div id="salary-alloc-box" class="space-y-1.5 text-xs"></div>
             <div class="flex justify-between pt-1"><span class="font-bold text-cyan-400">本月剩餘活存</span><span id="txt-savings" class="font-extrabold text-lg text-emerald-400">0</span></div>
           </div>
+
+          <button type="button" id="btn-sub-card-entry" class="w-full glass-card p-3 flex items-center justify-between gap-2 text-left" style="border-color:var(--tint-accent-b);background:var(--tint-accent)">
+            <div class="min-w-0">
+              <div class="text-xs font-extrabold text-cyan-400">訂閱管理與分攤明細</div>
+              <div id="txt-sub-card-summary" class="text-[11px] text-slate-300 mt-0.5 truncate">設定月付／年付、多人平分與收款提醒</div>
+            </div>
+            <span class="text-xs font-bold text-cyan-400 shrink-0 flex items-center gap-0.5">管理 <i data-lucide="chevron-right" class="w-4 h-4"></i></span>
+          </button>
         </div>
 
         <div id="sub-cardgap" class="asset-sub-panel hidden space-y-2">
@@ -723,15 +731,22 @@
           </div>
         </div>
 
-        <div id="sub-luna" class="asset-sub-panel hidden space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] text-slate-400">專戶獨立計算，不列入淨資產加總</span>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button id="btn-add-loan-modal" type="button" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">+ 新增貸款</button>
-              <button id="btn-add-fund-account" type="button" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">+ 新增專戶</button>
+        <div id="sub-luna" class="asset-sub-panel hidden space-y-2.5">
+          <div class="glass-card p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2 pb-1.5 border-b">
+              <div>
+                <h3 class="text-sm font-extrabold">貸款追蹤（房貸／車貸）</h3>
+                <div class="text-[11px] text-slate-400">查看總額、年利率、月還款與已還進度（不列入淨資產）</div>
+              </div>
+              <button id="btn-add-loan-modal" type="button" class="text-xs px-3 py-1.5 rounded-xl font-bold shrink-0" style="background:var(--tint-accent);color:var(--accent);border:1px solid var(--tint-accent-b)">+ 新增貸款</button>
             </div>
+            <div id="loans-list" class="space-y-2"></div>
           </div>
-          <div id="loans-list" class="space-y-2"></div>
+
+          <div class="flex items-center justify-between gap-2 px-0.5">
+            <span class="text-xs font-bold text-slate-400">專用基金與固定扣款專戶</span>
+            <button id="btn-add-fund-account" type="button" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold shrink-0">+ 新增專戶</button>
+          </div>
           <div id="pet-fund-card" class="glass-card p-3 space-y-2">
             <div class="flex justify-between items-start gap-2">
               <div class="min-w-0"><h3 class="text-base font-bold truncate" id="txt-pet-fund-title">寵物專用基金</h3><p class="text-xs text-slate-400 truncate" id="txt-pet-fund-acc">專用基金帳戶</p></div>
@@ -2288,6 +2303,15 @@
       document.getElementById("salary-income-box").innerHTML = inc.length ? inc.map(rowHtml).join("") : '<div class="text-slate-400">尚未設定加項或扣項，請按「編輯本月薪資」新增。</div>';
       document.getElementById("salary-alloc-box").innerHTML = alloc.length ? alloc.map(rowHtml).join("") : '<div class="text-slate-400">尚未設定分配項目。</div>';
       document.getElementById("txt-savings").textContent = fmtSalaryNum(c.savings);
+      const subSumEl = document.getElementById("txt-sub-card-summary");
+      if (subSumEl) {
+        if (subscriptions.length) {
+          const totM = Math.round(subscriptions.reduce((acc, x) => acc + calcSubMonthlyShare(x), 0));
+          subSumEl.textContent = `已建 ${subscriptions.length} 項 · 每月個人分攤 NT$ ${totM.toLocaleString()}（目前薪資欄 NT$ ${fmtSalaryNum(Number(s.subscription?.[mIdx]) || 0)}）`;
+        } else {
+          subSumEl.textContent = `尚未建立訂閱項目 · 點此新增月付／年付與平分收款`;
+        }
+      }
     }
 
     let salDraft = null;
@@ -2327,6 +2351,7 @@
           <select class="sal-type-sel w-full min-w-0" aria-label="項目類型">${typeOpts(it.type)}</select>
           <input type="number" inputmode="decimal" step="any" class="sal-amt-inp w-full min-w-0" placeholder="0" value="${v === 0 ? "0" : v}">
           <div class="flex items-center gap-1 shrink-0">
+            ${it.id === "subscription" ? `<button type="button" id="btn-ed-open-sub" class="px-2 py-1 rounded-lg text-[11px] font-bold text-cyan-400" style="background:var(--tint-accent);border:1px solid var(--tint-accent-b)">明細</button>` : ""}
             <button type="button" class="sal-hide-btn btn-secondary px-2 py-1 rounded-lg text-[11px] font-semibold" data-id="${window.esc(it.id)}">隱藏</button>
             ${it.builtin ? "" : `<button type="button" class="sal-del-btn btn-secondary px-1.5 py-1 rounded-lg text-[11px] font-semibold text-rose-400" data-id="${window.esc(it.id)}">×</button>`}
           </div>
@@ -3687,7 +3712,14 @@
     function renderLoansList() {
       const box = document.getElementById("loans-list");
       if (!box) return;
-      if (!loans.length) { box.innerHTML = ""; return; }
+      if (!loans.length) {
+        box.innerHTML = `<div class="py-3 text-center space-y-2">
+          <div class="text-xs text-slate-400">尚未建立房貸或車貸追蹤項目</div>
+          <button type="button" id="btn-empty-add-loan" class="px-3.5 py-1.5 rounded-xl btn-primary text-xs font-bold">+ 新增第一筆貸款</button>
+        </div>`;
+        box.querySelector("#btn-empty-add-loan")?.addEventListener("click", () => openLoanModal(-1));
+        return;
+      }
       box.innerHTML = loans.map((ln, idx) => {
         const total = Math.max(1, Number(ln.total) || 1);
         const paidAmt = Math.max(0, Number(ln.paidAmount) || 0);
@@ -3863,7 +3895,8 @@
     }
 
     document.addEventListener("click", (e) => {
-      if (e.target && e.target.id === "btn-open-sub-mgr") {
+      const id = e.target?.closest?.("#btn-open-sub-mgr, #btn-sub-card-entry, #btn-ed-open-sub")?.id;
+      if (id) {
         openSubscriptionManager();
       }
     });
@@ -4258,8 +4291,8 @@
       }, true);
     })();
   </script>
-  <script type="module" src="./stage3-addons.js?v=25"></script>
-  <script type="module" src="./quick-entry.js?v=22"></script>
-  <script type="module" src="./features.js?v=4"></script>
+  <script type="module" src="./stage3-addons.js?v=26"></script>
+  <script type="module" src="./quick-entry.js?v=23"></script>
+  <script type="module" src="./features.js?v=5"></script>
 </body>
 </html>
