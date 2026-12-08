@@ -119,7 +119,20 @@
     })();
   </script>
   <script src="themes.js?v=1"></script>
-  <script src="https://cdn.tailwindcss.com" defer></script>
+  <script src="layout.js?v=1" defer></script>
+  <script src="push-config.js?v=1"></script>
+  <link rel="stylesheet" href="tailwind.css?v=1" onerror="window.__twFallback()">
+  <script>
+    /* 預先編譯的 tailwind.css 載入失敗時，自動退回 CDN（確保 App 不會變成黑畫面） */
+    window.__twFallback = function () {
+      if (window.__twLoaded) return; window.__twLoaded = true;
+      var s = document.createElement('script'); s.src = 'https://cdn.tailwindcss.com'; document.head.appendChild(s);
+    };
+    (function () {
+      var l = document.querySelector('link[href^="tailwind.css"]');
+      fetch('tailwind.css?v=1', { method: 'HEAD' }).then(function (r) { if (!r.ok) window.__twFallback(); }).catch(function () {});
+    })();
+  </script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
   <style>
     :root {
@@ -320,7 +333,7 @@
     }
   </style>
   <link rel="stylesheet" href="modern-theme.css?v=13">
-  <link rel="stylesheet" href="themes.css?v=1">
+  <link rel="stylesheet" href="themes.css?v=3">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
@@ -479,20 +492,21 @@
           <span class="text-xs text-indigo-400 font-semibold">共同帳本</span>
         </div>
 
-        <!-- 可收合專案預算區塊 -->
-        <div id="project-budget-card" class="hidden glass-card p-2 space-y-1.5">
-          <button type="button" id="btn-toggle-projects" class="w-full flex items-center justify-between text-xs font-bold text-slate-300 px-0.5">
+        <!-- 專案預算：主畫面只留一行摘要，完整內容在獨立頁面 -->
+        <div id="project-budget-card" class="hidden">
+          <button type="button" id="btn-toggle-projects" class="w-full flex items-center justify-between text-xs font-bold px-1 py-2 border-b text-slate-300">
             <span class="flex items-center gap-1.5">
               <i data-lucide="folder-kanban" class="w-3.5 h-3.5 text-cyan-400"></i>
               <span>專案預算</span>
               <span id="txt-project-count" class="text-slate-400 font-semibold">(0)</span>
+              <span id="txt-project-warn" class="font-semibold" style="color:var(--amber)"></span>
             </span>
             <span class="flex items-center gap-1 text-[11px] text-slate-400">
-              <span id="txt-project-toggle-label">展開</span>
-              <i id="ico-project-chevron" data-lucide="chevron-down" class="w-3.5 h-3.5 transition-transform"></i>
+              <span id="txt-project-toggle-label" class="hidden"></span>
+              <span>查看</span>
+              <i id="ico-project-chevron" data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
             </span>
           </button>
-          <div id="project-budget-list" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 border-t"></div>
         </div>
 
         <!-- 日曆選日 + 檢視模式切換 -->
@@ -517,18 +531,21 @@
           <button type="button" id="cal-drag-handle" class="cal-handle" aria-label="下拉展開整月、上滑收合為一週"><span></span></button>
         </div>
 
-        <!-- 搜尋與橫向 Chips 類型篩選（含細線分隔） -->
+        <!-- 類型篩選 + 可展開的搜尋 -->
         <div class="glass-card p-2 space-y-1.5">
-          <div class="relative pb-1.5 border-b">
+          <div id="tx-search-wrap" class="hidden relative pb-1.5 border-b">
             <input type="search" id="inp-tx-search" class="w-full pl-8 pr-2.5 py-1.5" placeholder="搜尋名稱、類別、商家或備註...">
             <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-2.5 top-[42%] -translate-y-1/2 pointer-events-none"></i>
           </div>
-          <div id="tx-type-chips" class="flex items-center gap-1.5 overflow-x-auto text-xs pt-0.5">
+          <div class="flex items-center gap-1.5">
+            <div id="tx-type-chips" class="flex items-center gap-1.5 overflow-x-auto text-xs flex-1 min-w-0">
             <button data-ftype="ALL" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-primary font-bold">全部</button>
             <button data-ftype="支出" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-secondary font-semibold">支出</button>
             <button data-ftype="收入" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-secondary font-semibold">收入</button>
             <button data-ftype="轉帳" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-secondary font-semibold">轉帳</button>
             <button data-ftype="退款" class="ftype-chip shrink-0 px-2.5 py-1 rounded-full btn-secondary font-semibold">退款</button>
+          </div>
+            <button type="button" id="btn-toggle-search" aria-label="搜尋" class="shrink-0 p-1.5 rounded-lg btn-secondary"><i data-lucide="search" class="w-4 h-4"></i></button>
           </div>
         </div>
 
@@ -784,7 +801,18 @@
     <div id="toast"></div>
 
     <!-- 底部五鍵導覽列 -->
-    <nav class="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-30 grid grid-cols-5 items-center gap-1">
+      <!-- 專案預算獨立頁面 -->
+  <div id="project-page" class="hidden fixed inset-0 z-[45] overflow-y-auto" style="background:var(--bg);padding-top:env(safe-area-inset-top,0px)">
+    <div class="max-w-3xl mx-auto px-3 pb-24">
+      <div class="sticky top-0 flex items-center justify-between py-3 border-b" style="background:var(--bg);z-index:2">
+        <button type="button" id="btn-project-back" class="flex items-center gap-1 text-sm font-bold" aria-label="返回"><i data-lucide="chevron-left" class="w-5 h-5"></i> 返回</button>
+        <h2 class="text-base font-extrabold">專案預算</h2>
+        <button type="button" id="btn-project-manage" class="text-xs font-bold px-2.5 py-1.5 rounded-lg btn-secondary">管理</button>
+      </div>
+      <div id="project-budget-list" class="grid grid-cols-1 gap-2 pt-3"></div>
+    </div>
+  </div>
+  <nav class="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-30 grid grid-cols-5 items-center gap-1">
       <button type="button" class="tabbar-item active" data-tab="tab-ledger">
         <i data-lucide="receipt-text" class="w-5 h-5"></i>
         <span>明細</span>
@@ -1577,7 +1605,8 @@
         preferences: { hiddenAccounts, portfolioByMonth, categories, projects, presetCombos },
         personalTransactions: personalTx,
         sharedBooks: sharedBooks.map(b => ({ id: b.id, title: b.title, ownerEmail: b.ownerEmail })),
-        activeSharedTransactions: activeBookId !== "personal" ? sharedTx : []
+        activeSharedTransactions: activeBookId !== "personal" ? sharedTx : [],
+        extras: await (window.__featExportExtras ? window.__featExportExtras() : Promise.resolve({}))
       };
       const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json;charset=utf-8;" });
       const a = document.createElement("a");
@@ -1672,14 +1701,13 @@
       const listEl = document.getElementById("project-budget-list");
       const lblEl = document.getElementById("txt-project-toggle-label");
       const chevEl = document.getElementById("ico-project-chevron");
-      if (listEl) listEl.classList.toggle("hidden", projectCollapsed);
+      if (listEl) listEl.classList.remove("hidden");
       if (lblEl) lblEl.textContent = projectCollapsed ? "展開" : "收合";
       if (chevEl) chevEl.style.transform = projectCollapsed ? "" : "rotate(180deg)";
     }
     document.getElementById("btn-toggle-projects")?.addEventListener("click", () => {
-      projectCollapsed = !projectCollapsed;
-      try { localStorage.setItem(PROJ_COLLAPSED_KEY, projectCollapsed ? "1" : "0"); } catch (e) {}
-      syncProjectCollapseUI();
+      document.getElementById("project-page")?.classList.remove("hidden");
+      if (window.lucide) lucide.createIcons();
     });
 
     document.getElementById("btn-toggle-adv-cfg")?.addEventListener("click", () => {
@@ -2577,11 +2605,13 @@
         if (!projects.length) {
           projCard.classList.add("hidden");
           projBox.innerHTML = "";
+          window.__projectStats = [];
         } else {
           projCard.classList.remove("hidden");
           if (projCnt) projCnt.textContent = `(${projects.length})`;
           syncProjectCollapseUI();
           projBox.innerHTML = "";
+          let warnN = 0; const pStats = [];
           projects.forEach(p => {
             const spent = sourceList
               .filter(t => t.project === p.name && (t.type === "支出" || t.type === "退款") && isTxInProjectWindow(t.date, p))
@@ -2589,17 +2619,24 @@
             const budget = Number(p.budget || 0);
             const pct = budget > 0 ? Math.min(100, Math.round((spent / budget) * 100)) : 0;
             const schedText = formatProjectScheduleLabel(p);
+            const over = budget > 0 && spent > budget;
+            if (budget > 0 && pct >= 80) warnN++;
+            const remain = Math.round(budget - spent);
             const div = document.createElement("div");
-            div.className = "p-2 rounded-xl bg-slate-800/40 border text-xs space-y-1";
+            div.className = "py-2.5 border-b text-xs space-y-1.5";
             div.innerHTML = `
-              <div class="flex justify-between items-baseline gap-1 font-semibold">
-                <span class="truncate">${window.esc(p.name)}</span>
-                <span class="shrink-0">$${Math.round(spent).toLocaleString()} / $${Math.round(budget).toLocaleString()}</span>
+              <div class="flex justify-between items-baseline gap-2">
+                <span class="truncate text-sm font-bold">${window.esc(p.name)}</span>
+                <span class="shrink-0 font-bold ${over ? "text-rose-400" : ""}">${budget > 0 ? (over ? "超支 $" + Math.abs(remain).toLocaleString() : "剩 $" + remain.toLocaleString()) : "$" + Math.round(spent).toLocaleString()}</span>
               </div>
-              <div class="text-[11px] text-slate-400 truncate">${window.esc(schedText)}</div>
-              <div class="w-full h-1.5 rounded-full bg-slate-700/50 overflow-hidden"><div class="h-full ${pct > 90 ? "bg-rose-500" : "bg-cyan-500"}" style="width:${pct}%"></div></div>`;
+              <div class="w-full h-1.5 rounded-full bg-slate-700/40 overflow-hidden"><div class="h-full ${pct > 90 ? "bg-rose-500" : "bg-cyan-500"}" style="width:${pct}%"></div></div>
+              <div class="flex justify-between text-[11px] text-slate-400"><span class="truncate">${window.esc(schedText)}</span><span class="shrink-0">${budget > 0 ? "$" + Math.round(spent).toLocaleString() + " / $" + Math.round(budget).toLocaleString() : "未設預算"}</span></div>`;
             projBox.appendChild(div);
+            pStats.push({ name: p.name, spent, budget });
           });
+          window.__projectStats = pStats;
+          const warnEl = document.getElementById("txt-project-warn");
+          if (warnEl) warnEl.textContent = warnN ? `· ${warnN} 個接近上限` : "";
         }
       }
 
@@ -2634,6 +2671,7 @@
 
       if (window.lucide) lucide.createIcons();
       notifyRender();
+      try { window.dispatchEvent(new CustomEvent("fin:rendered")); } catch (e) {}
     }
 
     const newAnchorSel = document.getElementById("new-project-anchor-day");
@@ -3451,5 +3489,6 @@
 
   <script type="module" src="./stage3-addons.js?v=23"></script>
   <script type="module" src="./quick-entry.js?v=20"></script>
+  <script type="module" src="./features.js?v=1"></script>
 </body>
 </html>

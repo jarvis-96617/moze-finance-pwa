@@ -261,3 +261,37 @@ html[data-density="compact"] body .tabbar-item { padding: 5px 4px; }
   font-size: 13px; font-weight: 700; color: var(--ink); background: transparent;
 }
 #theme-picker-modal .tp-seg button.on { border-color: var(--accent); background: var(--tint-accent); color: var(--accent); }
+
+/* ============ 主畫面精簡 ============ */
+html body #txt-month-expense { font-size: 1.4rem; }
+html body #sticky-month-summary { padding: 8px 13px; }
+html body #project-page .border-b { border-color: var(--line) !important; }
+html[data-sections="line"] body #project-budget-card { border-bottom: 0; }
+
+/* ============ 電腦版（寬螢幕自動切換：左側欄 + 雙欄） ============ */
+.tabbar-item.active { position: relative; }
+#notif-tabs button.on { background: var(--btn-pri-bg); color: #fff; }
+#notif-page .border-b, #notif-page [class*="border-b"] { border-color: var(--line) !important; }
+@media (min-width: 1024px) {
+  html body #app { max-width: 1240px; margin-left: 96px; margin-right: auto; }
+  html body nav.fixed {
+    left: 0; right: auto; top: 0; bottom: 0; width: 88px; max-width: none; margin: 0;
+    display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 6px;
+    padding: calc(env(safe-area-inset-top,0px) + 18px) 8px 18px; border-radius: 0;
+    border: 0; border-right: 1px solid var(--nav-border); box-shadow: none;
+  }
+  html body nav.fixed .tabbar-item { flex-direction: column; padding: 10px 4px; }
+  html body nav.fixed > div.flex { order: 99; margin-top: auto; padding-bottom: 6px; }
+  html body #qe-center-fan-btn { margin: 0 auto; }
+  html body main { padding-left: 24px; padding-right: 24px; }
+  html body header.sticky { padding-left: 24px; padding-right: 24px; }
+  html body #tab-ledger {
+    display: grid; grid-template-columns: minmax(340px, 400px) 1fr; column-gap: 24px; row-gap: 8px; align-items: start;
+  }
+  html body #tab-ledger > * { grid-column: 1; }
+  html body #tab-ledger > div:last-child { grid-column: 2; grid-row: 1 / span 12; }
+  html body #tab-stats, html body #tab-assets, html body #tab-more { max-width: 880px; }
+  html body .modal-sheet { border-radius: 22px; }
+  html body #project-page > div, html body #notif-page > div { padding-left: 12px; padding-right: 12px; }
+  html body #project-page, html body #notif-page { left: 88px; }
+}

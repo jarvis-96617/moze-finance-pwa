@@ -1,4 +1,4 @@
-const CACHE_NAME = "finance-pwa-v26";
+const CACHE_NAME = "finance-pwa-v28";
 const CDN_CACHE = "finance-cdn-v1";
 const CORE_ASSETS = [
   "./",
@@ -7,8 +7,12 @@ const CORE_ASSETS = [
   "./quick-entry.js?v=19",
   "./stage3-addons.js?v=19",
   "./modern-theme.css?v=12",
-  "./themes.css?v=1",
+  "./themes.css?v=3",
   "./themes.js?v=1",
+  "./layout.js?v=1",
+  "./features.js?v=1",
+  "./push-config.js?v=1",
+  "./tailwind.css?v=1",
   "./icon-192x192.png",
   "./icon-512x512.png"
 ];
@@ -110,4 +114,26 @@ self.addEventListener("fetch", (event) => {
         )
     );
   }
+});
+
+// ===== 手機推播（Web Push） =====
+self.addEventListener("push", (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (e) { d = { title: "財務管家", body: event.data ? event.data.text() : "" }; }
+  event.waitUntil(self.registration.showNotification(d.title || "財務管家", {
+    body: d.body || "",
+    icon: "./icon-192x192.png",
+    badge: "./icon-192x192.png",
+    tag: d.tag || "finance",
+    data: { url: d.url || "./index.html?src=push" }
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || "./index.html";
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    for (const c of list) { if ("focus" in c) return c.focus(); }
+    return self.clients.openWindow(target);
+  }));
 });
