@@ -109,8 +109,36 @@ function renderInvoiceBadge() {
     box.innerHTML = "";
     return;
   }
+  const invFormatted = String(pendingInvoiceNo).replace(/^([A-Za-z]{2})(\d{8})$/, "$1-$2");
+  const dateVal = document.getElementById("qe-date-inp")?.value || editingTxSnapshot?.date || formatIsoDate(new Date());
+  const timeVal = document.getElementById("qe-time-inp")?.value || editingTxSnapshot?.time || "";
+  const merchVal = document.getElementById("qe-merchant-inp")?.value.trim() || document.getElementById("qe-name-input")?.value.trim() || editingTxSnapshot?.merchant || editingTxSnapshot?.name || "電子發票憑證";
+  const amtVal = /[+\-*/×÷]/.test(calcExpr) ? evaluateSafeMath(calcExpr) : (parseFloat(calcExpr) || Math.abs(Number(editingTxSnapshot?.amount || 0)));
+  const curVal = document.getElementById("qe-cur-sel")?.value || currentCurrency || "TWD";
   box.classList.remove("hidden");
-  box.innerHTML = `<span class="qe-inv-badge"><span>🧾 發票 ${esc(pendingInvoiceNo)}</span><button type="button" id="qe-inv-clear" aria-label="清除發票號碼">×</button></span>`;
+  box.innerHTML = `
+    <div class="p-3 rounded-2xl border space-y-2" style="background:color-mix(in srgb, var(--amber) 7%, var(--glass-flat));border-color:color-mix(in srgb, var(--amber) 32%, transparent)">
+      <div class="flex items-center justify-between gap-2 pb-1.5 border-b" style="border-style:dashed">
+        <span class="text-[11px] font-extrabold text-amber-400">🧾 電子發票證明聯（模擬）</span>
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="qe-inv-copy" class="px-2 py-0.5 rounded-md btn-secondary text-[10px] font-bold">複製號碼</button>
+          <button type="button" id="qe-inv-clear" class="px-2 py-0.5 rounded-md btn-secondary text-[10px] font-bold text-rose-400">解除發票</button>
+        </div>
+      </div>
+      <div class="text-center space-y-0.5 py-0.5">
+        <div class="text-xs font-bold truncate">${esc(merchVal)}</div>
+        <div class="text-base font-extrabold tracking-wider font-mono text-amber-400">${esc(invFormatted)}</div>
+        <div class="text-[11px] text-slate-400">${esc(dateVal)} ${esc(timeVal)} · 總計 ${esc(curVal)} $${Math.round(Number(amtVal) || 0).toLocaleString()}</div>
+      </div>
+    </div>`;
+  box.querySelector("#qe-inv-copy")?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(pendingInvoiceNo);
+      window.showToast("已複製發票號碼：" + pendingInvoiceNo);
+    } catch (e) {
+      window.showToast("發票號碼：" + pendingInvoiceNo);
+    }
+  });
   box.querySelector("#qe-inv-clear")?.addEventListener("click", () => {
     pendingInvoiceNo = "";
     renderInvoiceBadge();
@@ -653,7 +681,7 @@ function patchLedgerAndBalances() {
               </div>
               <div class="min-w-0 flex-1">
                 <div class="text-sm font-bold truncate leading-snug">${esc(tx.name || tx.subCat || tx.mainCat || tx.type)}${tx.hasPhoto ? ` <span class="qe-photo-badge" title="照片">📷</span>` : ""}</div>
-                <div class="text-xs text-slate-400 truncate leading-tight mt-0.5">${esc(tx.mainCat || "")}${tx.subCat ? " · " + esc(tx.subCat) : ""} · ${esc(tx.account || "")}${tx.toAccount ? " → " + esc(tx.toAccount) : ""}${tx.project ? " · #" + esc(tx.project) : ""}${tx.invoiceNo ? " · 🧾" + esc(tx.invoiceNo) : ""}</div>
+                <div class="text-xs text-slate-400 truncate leading-tight mt-0.5">${esc(tx.mainCat || "")}${tx.subCat ? " · " + esc(tx.subCat) : ""} · ${esc(tx.account || "")}${tx.toAccount ? " → " + esc(tx.toAccount) : ""}${tx.project ? " · #" + esc(tx.project) : ""}${tx.invoiceNo ? " · 🧾" + esc(tx.invoiceNo) : ""}${tx.note ? " · " + esc(tx.note) : ""}</div>
               </div>
               <div class="text-sm font-extrabold whitespace-nowrap shrink-0 ${colorCls}">${sign}${esc(tx.currency || "TWD")} ${Math.abs(Number(tx.amount || 0)).toLocaleString()}</div>
             </div>`;
@@ -784,12 +812,30 @@ function patchLedgerAndBalances() {
             <button type="button" class="btn-adj-acc px-2.5 py-1 rounded-lg btn-primary text-[11px]">調整餘額</button>
           </div>
           <div class="asset-swipe-fg flex justify-between items-center py-1.5 px-1 border-b last:border-0">
-            <div class="flex items-center gap-1.5 min-w-0">
-              <span class="text-sm font-medium truncate">${esc(it.name)}</span>
-              <span class="cur-chip cur-${it.fx.cur} shrink-0">${it.fx.cur}</span>
+            <div class="min-w-0 flex-1 pr-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="text-sm font-medium truncate">${esc(it.name)}</span>
+                <span class="cur-chip cur-${it.fx.cur} shrink-0">${it.fx.cur}</span>
+              </div>
+              ${(() => {
+                const { isSec } = accountKind(it);
+                if (!isSec) return "";
+                const hList = (state.portfolioByMonth?.[monthStr] || []).filter(p => p.account === it.name);
+                if (!hList.length) return `<div class="text-[10px] text-amber-400 mt-0.5">尚未連動持股（點上方「持股管理」維護）</div>`;
+                const hCost = hList.reduce((s, p) => s + (Number(p.cost) || 0), 0);
+                return `<div class="text-[10px] text-slate-400 mt-0.5">持股 ${hList.length} 檔 · 成本 ${it.fx.sym}${Math.round(hCost).toLocaleString()}</div>`;
+              })()}
             </div>
-            <div class="flex items-center gap-2 shrink-0">
+            <div class="text-right shrink-0">
               <span class="font-bold whitespace-nowrap ${it.val < 0 ? "text-rose-400" : ""}">${it.fx.sym} ${Math.round(it.val).toLocaleString()}</span>
+              ${(() => {
+                const { isSec } = accountKind(it);
+                const hList = isSec ? (state.portfolioByMonth?.[monthStr] || []).filter(p => p.account === it.name) : [];
+                if (!hList.length) return "";
+                const hCost = hList.reduce((s, p) => s + (Number(p.cost) || 0), 0);
+                const pl = Math.round(it.val - hCost);
+                return `<div class="text-[10px] font-bold ${pl >= 0 ? "text-emerald-400" : "text-rose-400"}">${pl >= 0 ? "+" : ""}${it.fx.sym}${pl.toLocaleString()}</div>`;
+              })()}
             </div>
           </div>`;
         const fg = rowWrap.querySelector(".asset-swipe-fg");
@@ -1620,6 +1666,7 @@ function buildQuickEntryUI() {
           </div>
           <label class="qe-field"><span>時間</span><input type="time" id="qe-time-inp" aria-label="時間"></label>
           <label class="qe-field"><span>標籤</span><input type="text" id="qe-tags-inp" aria-label="標籤" placeholder="#標籤"></label>
+          <label class="qe-field full"><span>備註（無發票時可記錄明細內容）</span><input type="text" id="qe-note-inp" aria-label="備註" placeholder="例：買貓砂與罐頭、停車費..."></label>
         </div>
       </div>
 
@@ -1788,6 +1835,7 @@ function handleCalcKey(k) {
   }
   document.getElementById("qe-amount-display").textContent = calcExpr || "0";
   updateQuickSummary();
+  if (pendingInvoiceNo) renderInvoiceBadge();
 }
 
 function normalizeDateForInput(dateStr) {
@@ -1852,6 +1900,7 @@ function openQuickSheet(editTx, presetSeed) {
   document.getElementById("qe-title").textContent = editTx ? "編輯記錄" : "新增記錄";
   document.getElementById("qe-fee-inp").value = editTx?.fee || "";
   document.getElementById("qe-tags-inp").value = editTx?.tags || "";
+  document.getElementById("qe-note-inp").value = editTx?.note || seed?.note || "";
   document.getElementById("qe-amount-display").textContent = calcExpr || "0";
 
   resetPhotoUI();
@@ -2036,6 +2085,7 @@ async function commitQuickTx(keepOpen) {
   const nameVal = document.getElementById("qe-name-input").value.trim() || (currentType === "轉帳" ? `${acc}→${toAcc}` : selectedSubCat);
   const projVal = document.getElementById("qe-proj-sel").value || "";
   const tagsVal = document.getElementById("qe-tags-inp").value.trim() || "";
+  const noteVal = document.getElementById("qe-note-inp").value.trim() || "";
   const feeVal = parseFloat(document.getElementById("qe-fee-inp").value) || 0;
   const pickedDate = document.getElementById("qe-date-inp").value || formatIsoDate(now);
   const merchantVal = document.getElementById("qe-merchant-inp").value.trim();
@@ -2072,6 +2122,7 @@ async function commitQuickTx(keepOpen) {
       ts: !isNaN(parsedTs) ? parsedTs : (editingTxSnapshot.ts || Date.now()),
       project: projVal,
       tags: tagsVal,
+      note: noteVal,
       invoiceNo: pendingInvoiceNo || "",
       hasPhoto: pendingPhotoBlob ? true : (pendingPhotoRemoved ? false : !!editingTxSnapshot.hasPhoto),
       updatedAt: now.toISOString()
@@ -2103,6 +2154,7 @@ async function commitQuickTx(keepOpen) {
       ts: !isNaN(parsedTs) ? parsedTs : Date.now(),
       project: projVal,
       tags: tagsVal,
+      note: noteVal,
       payerEmail: state.currentUser.email,
       payerLabel: state.currentUser.email,
       hasPhoto: !!pendingPhotoBlob,
@@ -2142,6 +2194,7 @@ async function commitQuickTx(keepOpen) {
     document.getElementById("qe-merchant-inp").value = "";
     document.getElementById("qe-fee-inp").value = "";
     document.getElementById("qe-tags-inp").value = "";
+    document.getElementById("qe-note-inp").value = "";
   } else {
     document.getElementById("qe-modal").classList.add("hidden");
   }

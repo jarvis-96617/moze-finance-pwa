@@ -648,3 +648,51 @@ html body .modal-sticky-foot {
   -webkit-backdrop-filter: blur(24px) saturate(150%);
   backdrop-filter: blur(24px) saturate(150%);
 }
+
+/* ---------- 12. 彈窗頂欄與底欄固定 + 半透明毛玻璃過渡 ---------- */
+html body .modal-sheet {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+html body .modal-sheet::before {
+  margin: 10px auto 6px !important;
+  flex-shrink: 0;
+}
+html body .modal-sheet > .border-b:first-of-type,
+html body .modal-sheet > .flex.justify-between.items-center:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  flex-shrink: 0;
+  padding-top: 0.35rem;
+  padding-bottom: 0.65rem;
+  background: color-mix(in srgb, var(--glass-strong) 82%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
+  border-bottom: 1px solid var(--line);
+}
+html body .modal-sheet > .modal-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding-top: 0.5rem;
+  padding-bottom: 0.75rem;
+}
+html body .modal-sticky-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  flex-shrink: 0;
+  margin-left: -1.25rem;
+  margin-right: -1.25rem;
+  padding: 0.75rem 1.25rem calc(env(safe-area-inset-bottom, 0px) + 1rem);
+  background: color-mix(in srgb, var(--glass-strong) 84%, transparent);
+  border-top: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
+}

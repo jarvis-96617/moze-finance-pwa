@@ -365,7 +365,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=15">
+  <link rel="stylesheet" href="modern-theme.css?v=17">
   <link rel="stylesheet" href="themes.css?v=3">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
@@ -1129,37 +1129,39 @@
 
   <!-- 證券持股管理彈窗 -->
   <div id="stock-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="modal-sheet w-full max-w-md p-5 pb-0 space-y-3 max-h-[90vh] overflow-y-auto">
-      <div class="flex justify-between items-center border-b pb-2.5">
+    <div class="modal-sheet w-full max-w-md px-5 max-h-[90vh]">
+      <div class="flex justify-between items-center border-b">
         <h3 class="text-base font-bold" id="stock-modal-title">證券持股管理</h3>
         <div class="flex items-center gap-1.5">
           <button type="button" id="btn-toggle-quick-sec-acc" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">+ 證券帳戶</button>
           <button aria-label="關閉視窗" onclick="document.getElementById('stock-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
         </div>
       </div>
-      <div id="quick-sec-acc-box" class="hidden p-2.5 rounded-xl bg-slate-800/40 border space-y-2 text-xs">
-        <div class="font-bold text-cyan-400">快速新增證券帳戶</div>
-        <div class="flex gap-1.5 min-w-0">
-          <input type="text" id="quick-sec-acc-name" class="flex-1 min-w-0 p-2" placeholder="如：富邦證券、Firstrade">
-          <select id="quick-sec-acc-cur" class="p-2 font-bold shrink-0">
-            <option value="TWD">TWD</option>
-            <option value="USD">USD</option>
-          </select>
-          <button type="button" id="btn-quick-sec-acc-save" class="px-3 py-1.5 btn-primary rounded-xl font-bold shrink-0">建立</button>
+      <div class="modal-scroll-body space-y-3 text-xs">
+        <div id="quick-sec-acc-box" class="hidden p-2.5 rounded-xl bg-slate-800/40 border space-y-2 text-xs">
+          <div class="font-bold text-cyan-400">快速新增證券帳戶</div>
+          <div class="flex gap-1.5 min-w-0">
+            <input type="text" id="quick-sec-acc-name" class="flex-1 min-w-0 p-2" placeholder="如：富邦證券、Firstrade">
+            <select id="quick-sec-acc-cur" class="p-2 font-bold shrink-0">
+              <option value="TWD">TWD</option>
+              <option value="USD">USD</option>
+            </select>
+            <button type="button" id="btn-quick-sec-acc-save" class="px-3 py-1.5 btn-primary rounded-xl font-bold shrink-0">建立</button>
+          </div>
         </div>
+        <div class="space-y-1">
+          <div class="flex gap-2 text-xs min-w-0">
+            <input type="text" id="new-stock-ticker" class="flex-1 min-w-0 p-2 uppercase" placeholder="台股 2330 / 00878 或美股 NVDA / QQQ">
+            <select id="new-stock-target-acc" aria-label="選擇證券帳戶" class="p-2 shrink-0"></select>
+            <button id="btn-add-stock-item" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">新增</button>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-slate-400 px-0.5">
+            <span>填「單股均價」或「總成本」皆會自動互相換算</span>
+            <button type="button" id="btn-refresh-all-stocks" class="text-cyan-400 font-bold">↻ 更新全部報價</button>
+          </div>
+        </div>
+        <div id="stock-inputs-container" class="space-y-2 text-xs"></div>
       </div>
-      <div class="space-y-1">
-        <div class="flex gap-2 text-xs min-w-0">
-          <input type="text" id="new-stock-ticker" class="flex-1 min-w-0 p-2 uppercase" placeholder="台股 2330 / 00878 或美股 NVDA / QQQ">
-          <select id="new-stock-target-acc" aria-label="選擇證券帳戶" class="p-2 shrink-0"></select>
-          <button id="btn-add-stock-item" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">新增</button>
-        </div>
-        <div class="flex items-center justify-between text-[11px] text-slate-400 px-0.5">
-          <span>同帳戶同代號會自動合併股數與成本</span>
-          <button type="button" id="btn-refresh-all-stocks" class="text-cyan-400 font-bold">↻ 更新全部報價</button>
-        </div>
-      </div>
-      <div id="stock-inputs-container" class="space-y-2 text-xs"></div>
       <div class="modal-sticky-foot space-y-2">
         <div class="text-xs font-bold" id="calc-stock-summary"></div>
         <button id="btn-apply-stocks" class="w-full py-3 btn-primary font-bold rounded-2xl">寫入當月證券現值與成本</button>
@@ -1169,21 +1171,23 @@
 
   <!-- 編輯薪資彈窗 -->
   <div id="salary-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="modal-sheet w-full max-w-md p-5 pb-0 space-y-3 max-h-[90vh] overflow-y-auto">
-      <div class="flex justify-between items-center border-b pb-2.5">
+    <div class="modal-sheet w-full max-w-md px-5 max-h-[90vh]">
+      <div class="flex justify-between items-center border-b">
         <h3 class="text-base font-bold" id="salary-modal-title">編輯薪資分配</h3>
         <button aria-label="關閉視窗" onclick="document.getElementById('salary-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
-      <div class="flex items-center justify-between gap-2 text-xs">
-        <div class="sal-legend">
-          <span class="sal-chip sal-add">加項</span><span class="sal-chip sal-deduct">扣項</span><span class="sal-chip sal-alloc">分配</span>
+      <div class="modal-scroll-body space-y-3 text-xs">
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <div class="sal-legend">
+            <span class="sal-chip sal-add">加項</span><span class="sal-chip sal-deduct">扣項</span><span class="sal-chip sal-alloc">分配</span>
+          </div>
+          <button id="btn-sal-copy-prev" type="button" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">套用上月金額</button>
         </div>
-        <button id="btn-sal-copy-prev" type="button" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-semibold">套用上月金額</button>
+        <div id="salary-edit-list" class="space-y-2 text-xs"></div>
+        <button id="btn-sal-add-item" type="button" class="w-full py-2 btn-secondary rounded-xl text-xs font-semibold">＋ 新增項目</button>
+        <div id="salary-hidden-box" class="hidden space-y-1.5 text-xs"></div>
+        <p class="text-[11px] leading-relaxed text-slate-400">加項會加進總薪、扣項會從總薪扣掉，分配則從總薪撥出去用來算剩餘活存。預設項目只能隱藏（隱藏後不列入計算），自訂項目可以刪除。項目名稱與類型各月份共用，金額每月各自儲存。</p>
       </div>
-      <div id="salary-edit-list" class="space-y-2 text-xs"></div>
-      <button id="btn-sal-add-item" type="button" class="w-full py-2 btn-secondary rounded-xl text-xs font-semibold">＋ 新增項目</button>
-      <div id="salary-hidden-box" class="hidden space-y-1.5 text-xs"></div>
-      <p class="text-[11px] leading-relaxed text-slate-400">加項會加進總薪、扣項會從總薪扣掉，分配則從總薪撥出去用來算剩餘活存。預設項目只能隱藏（隱藏後不列入計算），自訂項目可以刪除。項目名稱與類型各月份共用，金額每月各自儲存。</p>
       <div class="modal-sticky-foot space-y-2">
         <div class="sal-preview">
           <div><span class="text-slate-400">實發總薪資</span><b id="sal-prev-total">0</b></div>
@@ -1196,12 +1200,12 @@
 
   <!-- 編輯帳戶金額彈窗 -->
   <div id="accounts-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="modal-sheet w-full max-w-md p-5 pb-0 space-y-3 max-h-[90vh] overflow-y-auto">
-      <div class="flex justify-between items-center border-b pb-2.5">
+    <div class="modal-sheet w-full max-w-md px-5 max-h-[90vh]">
+      <div class="flex justify-between items-center border-b">
         <h3 class="text-base font-bold" id="accounts-modal-title">編輯各帳戶金額</h3>
         <button aria-label="關閉視窗" onclick="document.getElementById('accounts-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
-      <div id="modal-accounts-inputs" class="space-y-2.5 text-xs"></div>
+      <div id="modal-accounts-inputs" class="modal-scroll-body space-y-2.5 text-xs"></div>
       <div class="modal-sticky-foot">
         <button id="btn-apply-accounts" class="w-full py-3 btn-primary font-bold rounded-2xl">套用帳戶金額</button>
       </div>
@@ -3283,20 +3287,36 @@
 
     function buildAccountsEditor() {
       const mIdx = parseInt(selectMonth.value || "0", 10);
+      const monthStr = selectMonth.options[mIdx]?.text || "";
+      const portList = portfolioByMonth?.[monthStr] || [];
       const box = document.getElementById("modal-accounts-inputs"); box.innerHTML = "";
       (globalData?.assets?.accounts || []).forEach(acc => {
         if (hiddenAccounts.includes(acc.name) || ["股票代號", "股票名", "現值"].includes(acc.name) || acc.name.includes(".TW")) return;
         const cur = detectAccountCurrency(acc);
+        const isSec = acc.category === "證券" || acc.name.includes("證券") || acc.name.includes("借券");
+        const accHoldings = isSec ? portList.filter(p => p.account === acc.name) : [];
+        const hMkt = accHoldings.reduce((s, p) => s + (Number(p.price) || 0) * (Number(p.shares) || 0), 0);
+        const hCost = accHoldings.reduce((s, p) => s + (Number(p.cost) || 0), 0);
+        const secHintHtml = isSec
+          ? (accHoldings.length
+              ? `<div class="text-[10px] text-cyan-400 mt-0.5">已連動持股（${accHoldings.length} 檔）：現值 $${Math.round(hMkt).toLocaleString()} · 成本 $${Math.round(hCost).toLocaleString()}</div>`
+              : `<div class="text-[10px] text-amber-400 mt-0.5">建議由「持股管理」維護以自動連動現值與成本</div>`)
+          : "";
         box.innerHTML += `
-          <div class="flex justify-between items-center gap-2 py-0.5">
-            <div class="flex items-center gap-1.5 min-w-0 flex-1">
-              <label class="truncate font-medium">${window.esc(acc.name)}</label>
-              <select data-acccur="${window.esc(acc.name)}" aria-label="${window.esc(acc.name)} 幣別" class="acc-cur-sel cur-chip cur-${cur} px-1.5 py-0.5 text-[11px] font-bold shrink-0" style="background:var(--btn-sec-bg)">
-                ${["TWD", "JPY", "KRW", "USD"].map(c => `<option value="${c}" ${c === cur ? "selected" : ""}>${c}</option>`).join("")}
-              </select>
+          <div class="py-1 ${isSec ? "px-2 rounded-xl border border-amber-500/30 bg-amber-500/5" : ""}">
+            <div class="flex justify-between items-center gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <label class="truncate font-medium ${isSec ? "text-amber-400 font-bold" : ""}">${window.esc(acc.name)}</label>
+                  <select data-acccur="${window.esc(acc.name)}" aria-label="${window.esc(acc.name)} 幣別" class="acc-cur-sel cur-chip cur-${cur} px-1.5 py-0.5 text-[11px] font-bold shrink-0" style="background:var(--btn-sec-bg)">
+                    ${["TWD", "JPY", "KRW", "USD"].map(c => `<option value="${c}" ${c === cur ? "selected" : ""}>${c}</option>`).join("")}
+                  </select>
+                </div>
+                ${secHintHtml}
+              </div>
+              <input type="number" inputmode="decimal" step="any" data-acc="${window.esc(acc.name)}" value="${acc.values?.[mIdx] ?? 0}" class="acc-edit-inp w-24 p-1.5 text-right shrink-0">
+              <button type="button" data-delacc="${window.esc(acc.name)}" class="del-acc shrink-0 px-2.5 py-1 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-400 font-bold">刪除</button>
             </div>
-            <input type="number" inputmode="decimal" step="any" data-acc="${window.esc(acc.name)}" value="${acc.values?.[mIdx] ?? 0}" class="acc-edit-inp w-24 p-1.5 text-right">
-            <button type="button" data-delacc="${window.esc(acc.name)}" class="del-acc shrink-0 px-2.5 py-1 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-400 font-bold">刪除</button>
           </div>`;
       });
       if (!box.innerHTML) box.innerHTML = `<div class="text-slate-400 text-center py-3">尚未建立任何帳戶</div>`;
@@ -3523,10 +3543,11 @@
         const shares = Number(stk.shares) || 0;
         const cost = Number(stk.cost) || 0;
         const price = Number(stk.price) || 0;
-        const avgCost = shares > 0 ? (cost / shares) : 0;
+        const avgCost = shares > 0 ? Math.round((cost / shares) * 100) / 100 : 0;
         const mktVal = price * shares;
+        const pnl = Math.round(mktVal - cost);
         box.innerHTML += `
-          <div class="p-2.5 rounded-xl bg-slate-800/40 border space-y-1.5">
+          <div class="p-2.5 rounded-xl bg-slate-800/40 border space-y-1.5" data-stk-card="${idx}">
             <div class="flex justify-between items-center gap-2 font-bold">
               <span class="truncate">${window.esc(stk.name || stk.ticker)} (${window.esc(stk.ticker)}) · ${window.esc(stk.account)}</span>
               <div class="flex items-center gap-2 shrink-0">
@@ -3535,14 +3556,15 @@
                 <button type="button" data-sidx="${idx}" class="del-stk text-rose-400 text-[11px] font-bold">刪除</button>
               </div>
             </div>
-            <div class="grid grid-cols-3 gap-1.5">
-              <div><span class="text-xs text-slate-400">現價 (${isUsd ? "USD" : "TWD"})</span><input type="number" inputmode="decimal" step="any" data-sidx="${idx}" data-f="price" value="${price}" class="stk-inp w-full p-1.5 text-right"></div>
-              <div><span class="text-xs text-slate-400">持有股數</span><input type="number" inputmode="decimal" step="any" data-sidx="${idx}" data-f="shares" value="${shares}" class="stk-inp w-full p-1.5 text-right"></div>
-              <div><span class="text-xs text-slate-400">總成本 (${isUsd ? "USD" : "TWD"})</span><input type="number" inputmode="decimal" step="any" data-sidx="${idx}" data-f="cost" value="${cost}" class="stk-inp w-full p-1.5 text-right"></div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <div><span class="text-[11px] text-slate-400">現價 (${isUsd ? "USD" : "TWD"})</span><input type="number" inputmode="decimal" step="any" data-sidx="${idx}" data-f="price" value="${price}" class="stk-inp w-full p-1.5 text-right"></div>
+              <div><span class="text-[11px] text-slate-400">持有股數</span><input type="number" inputmode="decimal" step="any" data-sidx="${idx}" data-f="shares" value="${shares}" class="stk-inp w-full p-1.5 text-right"></div>
+              <div><span class="text-[11px] text-slate-400">單股均價 (${isUsd ? "USD" : "TWD"})</span><input type="number" inputmode="decimal" step="any" data-sidx="${idx}" data-f="avgCost" value="${avgCost}" class="stk-inp w-full p-1.5 text-right"></div>
+              <div><span class="text-[11px] text-slate-400">持有總成本 (${isUsd ? "USD" : "TWD"})</span><input type="number" inputmode="decimal" step="any" data-sidx="${idx}" data-f="cost" value="${cost}" class="stk-inp w-full p-1.5 text-right"></div>
             </div>
             <div class="flex justify-between text-[11px] text-slate-400 pt-0.5">
-              <span>均價：${shares > 0 ? curSym + avgCost.toFixed(2) : "—"}</span>
               <span>市值：${curSym}${Math.round(mktVal).toLocaleString()}</span>
+              <span class="${pnl >= 0 ? "text-emerald-400" : "text-rose-400"} font-bold">損益：${pnl >= 0 ? "+" : ""}${curSym}${pnl.toLocaleString()}</span>
             </div>
           </div>`;
       });
@@ -3550,17 +3572,47 @@
 
       box.querySelectorAll(".stk-inp").forEach(inp => inp.addEventListener("input", () => {
         const idx = parseInt(inp.dataset.sidx, 10);
-        list[idx][inp.dataset.f] = parseFloat(inp.value) || 0;
+        const field = inp.dataset.f;
+        const val = parseFloat(inp.value) || 0;
+        const stk = list[idx];
+        const card = box.querySelector(`[data-stk-card="${idx}"]`);
+        if (field === "avgCost") {
+          const s = Number(stk.shares) || 0;
+          stk.cost = Math.round(val * s * 100) / 100;
+          const costInp = card?.querySelector('[data-f="cost"]');
+          if (costInp) costInp.value = stk.cost;
+        } else if (field === "cost") {
+          stk.cost = val;
+          const s = Number(stk.shares) || 0;
+          const avgInp = card?.querySelector('[data-f="avgCost"]');
+          if (avgInp) avgInp.value = s > 0 ? Math.round((val / s) * 100) / 100 : 0;
+        } else if (field === "shares") {
+          stk.shares = val;
+          const avgInp = card?.querySelector('[data-f="avgCost"]');
+          const avgVal = parseFloat(avgInp?.value) || 0;
+          if (avgVal > 0 && (!stk.cost || Number(stk.cost) === 0)) {
+            stk.cost = Math.round(avgVal * val * 100) / 100;
+            const costInp = card?.querySelector('[data-f="cost"]');
+            if (costInp) costInp.value = stk.cost;
+          } else if (val > 0 && avgInp) {
+            avgInp.value = Math.round((Number(stk.cost || 0) / val) * 100) / 100;
+          }
+        } else {
+          stk[field] = val;
+        }
         updateStockSummaryOnly(monthStr);
-        const card = inp.closest(".p-2\.5");
         if (card) {
-          const stk = list[idx];
           const isUsd = stk.currency === "USD" || (!stk.ticker.endsWith(".TW") && !stk.ticker.endsWith(".TWO") && /^[A-Z]/.test(stk.ticker));
           const curSym = isUsd ? "US$" : "$";
           const s = Number(stk.shares) || 0, c = Number(stk.cost) || 0, p = Number(stk.price) || 0;
+          const mkt = Math.round(p * s);
+          const pnl = Math.round(p * s - c);
           const spans = card.querySelectorAll(".flex.justify-between.text-\[11px\] span");
-          if (spans[0]) spans[0].textContent = `均價：${s > 0 ? curSym + (c / s).toFixed(2) : "—"}`;
-          if (spans[1]) spans[1].textContent = `市值：${curSym}${Math.round(p * s).toLocaleString()}`;
+          if (spans[0]) spans[0].textContent = `市值：${curSym}${mkt.toLocaleString()}`;
+          if (spans[1]) {
+            spans[1].textContent = `損益：${pnl >= 0 ? "+" : ""}${curSym}${pnl.toLocaleString()}`;
+            spans[1].className = `${pnl >= 0 ? "text-emerald-400" : "text-rose-400"} font-bold`;
+          }
         }
       }));
 
@@ -4297,7 +4349,7 @@
     })();
   </script>
   <script type="module" src="./stage3-addons.js?v=26"></script>
-  <script type="module" src="./quick-entry.js?v=23"></script>
+  <script type="module" src="./quick-entry.js?v=24"></script>
   <script type="module" src="./features.js?v=5"></script>
 </body>
 </html>
