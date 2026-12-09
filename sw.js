@@ -1,12 +1,11 @@
-const CACHE_NAME = "finance-pwa-v35";
-const CDN_CACHE = "finance-cdn-v1";
+const CACHE_NAME = "finance-pwa-v37";
+const CDN_CACHE = "finance-cdn-v2";
 const CORE_ASSETS = [
-  "./",
   "./index.html",
   "./manifest.json",
   "./quick-entry.js?v=24",
   "./stage3-addons.js?v=26",
-  "./modern-theme.css?v=17",
+  "./modern-theme.css?v=19",
   "./themes.css?v=3",
   "./themes.js?v=1",
   "./layout.js?v=1",
@@ -18,7 +17,6 @@ const CORE_ASSETS = [
 ];
 
 const CDN_ASSETS = [
-  { url: "https://cdn.tailwindcss.com", mode: "no-cors" },
   { url: "https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js", mode: "no-cors" },
   { url: "https://www.gstatic.com/firebasejs/10.9.0/firebase-app.js", mode: "cors" },
   { url: "https://www.gstatic.com/firebasejs/10.9.0/firebase-auth.js", mode: "cors" },
@@ -26,27 +24,28 @@ const CDN_ASSETS = [
 ];
 
 function isCdn(url) {
-  return url.hostname === "cdn.tailwindcss.com" ||
-         url.hostname === "unpkg.com" ||
+  return url.hostname === "unpkg.com" ||
          (url.hostname === "www.gstatic.com" && url.pathname.startsWith("/firebasejs/"));
 }
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    for (const asset of CORE_ASSETS) {
-      try {
-        const res = await fetch(asset, { cache: "reload" });
-        if (res && res.ok) await cache.put(asset, res);
-      } catch (e) {}
-    }
     const cdn = await caches.open(CDN_CACHE);
-    for (const a of CDN_ASSETS) {
-      try {
-        const res = await fetch(a.url, { mode: a.mode });
-        if (res && (res.ok || res.type === "opaque")) await cdn.put(a.url, res);
-      } catch (e) {}
-    }
+    await Promise.all([
+      ...CORE_ASSETS.map(async (asset) => {
+        try {
+          const res = await fetch(asset, { cache: "reload" });
+          if (res && res.ok) await cache.put(asset, res);
+        } catch (e) {}
+      }),
+      ...CDN_ASSETS.map(async (a) => {
+        try {
+          const res = await fetch(a.url, { mode: a.mode });
+          if (res && (res.ok || res.type === "opaque")) await cdn.put(a.url, res);
+        } catch (e) {}
+      })
+    ]);
     await self.skipWaiting();
   })());
 });
@@ -58,6 +57,8 @@ self.addEventListener("activate", (event) => {
     ).then(() => self.clients.claim())
   );
 });
+
+const NAV_KEY = new URL("./index.html", self.registration.scope).href;
 
 function fetchWithTimeout(req, ms) {
   return new Promise((resolve, reject) => {
@@ -95,20 +96,31 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (url.origin === location.origin) {
-    event.respondWith(
-      fetchWithTimeout(req, 4000)
-        .then((res) => {
-          if (res && res.ok) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
-          }
-          return res;
-        })
-        .catch(() =>
-          caches.match(req, { ignoreSearch: true })
-            .then((cached) => cached || caches.match("./index.html", { ignoreSearch: true }))
-        )
-    );
+    /* 先用快取立刻回應，同時在背景更新（stale-while-revalidate）。
+       頁面本體統一用 index.html 當快取鍵，不受 ?src=pwa 之類參數影響；
+       JS/CSS 依 ?v= 版本號精確比對，改版後會自動抓新的。 */
+    const isNav = req.mode === "navigate" || url.pathname.endsWith("/") || url.pathname.endsWith("/index.html");
+    const key = isNav ? NAV_KEY : req;
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const hit = await cache.match(key);
+      const update = fetch(req).then((res) => {
+        if (res && res.ok) cache.put(key, res.clone());
+        return res;
+      }).catch(() => null);
+      if (hit) { event.waitUntil(update); return hit; }
+      try {
+        const res = await Promise.race([
+          update.then((r) => { if (!r) throw new Error("net"); return r; }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 8000))
+        ]);
+        return res;
+      } catch (e) {
+        return (await caches.match(req, { ignoreSearch: true })) ||
+               (await cache.match(NAV_KEY)) ||
+               Response.error();
+      }
+    })());
   }
 });
 

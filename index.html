@@ -11,6 +11,8 @@
   <meta name="theme-color" id="meta-theme-color" content="#f6f7f9">
   <meta name="color-scheme" content="light dark">
   <link rel="manifest" href="manifest.json">
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://unpkg.com" crossorigin>
   <link rel="apple-touch-icon" href="icon-192x192.png">
 
   <script>
@@ -119,16 +121,7 @@
   <script src="themes.js?v=1"></script>
   <script src="layout.js?v=1" defer></script>
   <script src="push-config.js?v=1"></script>
-  <link rel="stylesheet" href="tailwind.css?v=1" onerror="window.__twFallback()">
-  <script>
-    window.__twFallback = function () {
-      if (window.__twLoaded) return; window.__twLoaded = true;
-      var s = document.createElement('script'); s.src = 'https://cdn.tailwindcss.com'; document.head.appendChild(s);
-    };
-    (function () {
-      fetch('tailwind.css?v=1', { method: 'HEAD' }).then(function (r) { if (!r.ok) window.__twFallback(); }).catch(function () {});
-    })();
-  </script>
+  <link rel="stylesheet" href="tailwind.css?v=1">
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
   <style>
     :root {
@@ -365,7 +358,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=17">
+  <link rel="stylesheet" href="modern-theme.css?v=19">
   <link rel="stylesheet" href="themes.css?v=3">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
@@ -551,20 +544,43 @@
           <span class="text-xs text-indigo-400 font-semibold">共同帳本</span>
         </div>
 
-        <div id="project-budget-card" class="hidden">
-          <button type="button" id="btn-toggle-projects" class="w-full flex items-center justify-between text-xs font-bold px-1 py-2 border-b text-slate-300">
-            <span class="flex items-center gap-1.5">
-              <i data-lucide="folder-kanban" class="w-3.5 h-3.5 text-cyan-400"></i>
-              <span>專案預算</span>
-              <span id="txt-project-count" class="text-slate-400 font-semibold">(0)</span>
-              <span id="txt-project-warn" class="font-semibold" style="color:var(--amber)"></span>
-            </span>
-            <span class="flex items-center gap-1 text-[11px] text-slate-400">
+        <div id="home-cards" class="home-cards" aria-label="專案預算、週期事件、分期事件">
+          <div id="project-budget-card" class="hidden">
+            <button type="button" id="btn-toggle-projects" class="home-card">
+              <span class="home-card-head">
+                <i data-lucide="folder-kanban" class="w-3.5 h-3.5"></i>
+                <span>專案預算</span>
+                <span id="txt-project-count" class="home-card-count">(0)</span>
+              </span>
+              <span id="txt-project-main" class="home-card-main">—</span>
+              <span class="home-card-bar"><span id="bar-project" class="home-card-fill"></span></span>
+              <span id="txt-project-warn" class="home-card-note" style="color:var(--amber)"></span>
               <span id="txt-project-toggle-label" class="hidden"></span>
-              <span>查看</span>
-              <i id="ico-project-chevron" data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
-            </span>
-          </button>
+            </button>
+          </div>
+          <div id="home-sub-wrap">
+            <button type="button" id="btn-home-sub" class="home-card">
+              <span class="home-card-head">
+                <i data-lucide="repeat" class="w-3.5 h-3.5"></i>
+                <span>週期事件</span>
+                <span id="home-sub-count" class="home-card-count">(0)</span>
+              </span>
+              <span id="home-sub-main" class="home-card-main">＋ 新增訂閱</span>
+              <span id="home-sub-note" class="home-card-note">訂閱與固定扣款</span>
+            </button>
+          </div>
+          <div id="home-loan-wrap">
+            <button type="button" id="btn-home-loan" class="home-card">
+              <span class="home-card-head">
+                <i data-lucide="landmark" class="w-3.5 h-3.5"></i>
+                <span>分期事件</span>
+                <span id="home-loan-count" class="home-card-count">(0)</span>
+              </span>
+              <span id="home-loan-main" class="home-card-main">＋ 新增貸款</span>
+              <span class="home-card-bar"><span id="home-loan-bar" class="home-card-fill"></span></span>
+              <span id="home-loan-note" class="home-card-note">房貸、車貸等分期</span>
+            </button>
+          </div>
         </div>
 
         <div id="moze-calendar-card" class="glass-card p-2.5 space-y-1.5">
@@ -1266,7 +1282,7 @@
     } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-auth.js";
     import {
       initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-      doc, getDoc, setDoc, deleteDoc, collection, query, where, getDocs, addDoc, writeBatch
+      doc, getDoc, getDocFromCache, setDoc, deleteDoc, collection, query, where, getDocs, addDoc, writeBatch
     } from "https://www.gstatic.com/firebasejs/10.9.0/firebase-firestore.js";
 
     window.__finModuleOK = true;
@@ -2097,72 +2113,17 @@
       }
     });
 
-    async function loadAllCloudData() {
-      if (!currentUser) return;
-      const uid = currentUser.uid;
-      const curLabel = getCurrentRocMonthLabel();
-
-      if (!globalData || !Array.isArray(globalData.assets?.months) || !globalData.assets.months.length) {
-        globalData = { assets: { months: [curLabel], accounts: [] }, salary: {} };
-      }
-      populateMonthsDropdown();
-      populateBookDropdown();
-      renderAll();
-
-      try {
-        const profSnap = await getDoc(doc(db, "users", uid, "profile", "info"));
-        if (profSnap.exists()) {
-          userProfile = { gasUrl: "", shortcutToken: "", ...profSnap.data() };
-        }
-        if (!userProfile.shortcutToken && navigator.onLine) {
-          userProfile.shortcutToken = generateSecureToken();
-          await setDoc(doc(db, "users", uid, "profile", "info"), {
-            email: currentUser.email,
-            gasUrl: userProfile.gasUrl || "",
-            shortcutToken: userProfile.shortcutToken,
-            updatedAt: new Date().toISOString()
-          }, { merge: true });
-        }
-      } catch (e) {}
-      syncGasVisibilityUI();
-
-      try {
-        const prefSnap = await getDoc(doc(db, "users", uid, "settings", "preferences"));
-        if (prefSnap.exists()) {
-          const d = prefSnap.data();
-          if (d.hiddenAccounts) hiddenAccounts = d.hiddenAccounts;
-          if (d.portfolioByMonth) portfolioByMonth = d.portfolioByMonth;
-          if (d.categories && Object.keys(d.categories).length) categories = d.categories;
-          if (Array.isArray(d.projects)) projects = d.projects;
-          if (Array.isArray(d.subscriptions)) subscriptions = d.subscriptions;
-          if (Array.isArray(d.loans)) loans = d.loans;
-          if (Array.isArray(d.presetCombos)) presetCombos = d.presetCombos;
-        }
-      } catch (e) {}
-
-      try {
-        const ovSnap = await getDoc(doc(db, "users", uid, "overview", "latest"));
-        if (ovSnap.exists()) {
-          const ov = ovSnap.data();
-          if (ov && Array.isArray(ov.assets?.months) && ov.assets.months.length) {
-            globalData = ov;
-          }
-        }
-      } catch (e) {}
-
-      populateMonthsDropdown();
-      await ensureCurrentSelectedMonthLoaded(false);
-
+    async function loadSharedBooksFor(uid) {
       try {
         const booksMap = new Map();
         const q1 = await getDocs(query(collection(db, "sharedBooks"), where("members", "array-contains", uid)));
         q1.forEach(d => booksMap.set(d.id, { id: d.id, ...d.data() }));
 
-        const rawEmail = (currentUser.email || "").trim();
+        const rawEmail = (currentUser?.email || "").trim();
         const normEmail = rawEmail.toLowerCase();
         const emailCandidates = Array.from(new Set([rawEmail, normEmail].filter(Boolean)));
 
-        if (currentUser.emailVerified && emailCandidates.length) {
+        if (currentUser?.emailVerified && emailCandidates.length) {
           for (const em of emailCandidates) {
             const q2 = await getDocs(query(collection(db, "sharedBooks"), where("invitedEmails", "array-contains", em)));
             for (const d of q2.docs) {
@@ -2178,9 +2139,87 @@
             }
           }
         }
-        sharedBooks = Array.from(booksMap.values());
-        populateBookDropdown();
+        return Array.from(booksMap.values());
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function loadAllCloudData() {
+      if (!currentUser) return;
+      const uid = currentUser.uid;
+      const curLabel = getCurrentRocMonthLabel();
+
+      if (!globalData || !Array.isArray(globalData.assets?.months) || !globalData.assets.months.length) {
+        globalData = { assets: { months: [curLabel], accounts: [] }, salary: {} };
+      }
+      populateMonthsDropdown();
+      populateBookDropdown();
+      renderAll();
+
+      const refProfile = doc(db, "users", uid, "profile", "info");
+      const refPrefs = doc(db, "users", uid, "settings", "preferences");
+      const refOverview = doc(db, "users", uid, "overview", "latest");
+
+      const applyProfile = (snap) => {
+        if (snap && snap.exists()) userProfile = { gasUrl: "", shortcutToken: "", ...snap.data() };
+      };
+      const applyPrefs = (snap) => {
+        if (!snap || !snap.exists()) return;
+        const d = snap.data();
+        if (d.hiddenAccounts) hiddenAccounts = d.hiddenAccounts;
+        if (d.portfolioByMonth) portfolioByMonth = d.portfolioByMonth;
+        if (d.categories && Object.keys(d.categories).length) categories = d.categories;
+        if (Array.isArray(d.projects)) projects = d.projects;
+        if (Array.isArray(d.subscriptions)) subscriptions = d.subscriptions;
+        if (Array.isArray(d.loans)) loans = d.loans;
+        if (Array.isArray(d.presetCombos)) presetCombos = d.presetCombos;
+      };
+      const applyOverview = (snap) => {
+        if (!snap || !snap.exists()) return;
+        const ov = snap.data();
+        if (ov && Array.isArray(ov.assets?.months) && ov.assets.months.length) globalData = ov;
+      };
+
+      /* 階段一：先用本機快取的設定與總覽快速畫出畫面（沒有快取就略過） */
+      try {
+        const fromCache = (ref) => getDocFromCache(ref).catch(() => null);
+        const [pc, prc, oc] = await Promise.all([fromCache(refProfile), fromCache(refPrefs), fromCache(refOverview)]);
+        if ((pc && pc.exists()) || (prc && prc.exists()) || (oc && oc.exists())) {
+          applyProfile(pc); applyPrefs(prc); applyOverview(oc);
+          populateMonthsDropdown();
+          syncGasVisibilityUI();
+          renderAll();
+        }
       } catch (e) {}
+
+      /* 階段二：三份設定文件與共同帳本查詢同時送出，不再一個等一個 */
+      const booksPromise = loadSharedBooksFor(uid);
+      const fromServer = (ref) => getDoc(ref).catch(() => null);
+      const [ps, prs, ovs] = await Promise.all([fromServer(refProfile), fromServer(refPrefs), fromServer(refOverview)]);
+
+      try {
+        applyProfile(ps);
+        if (!userProfile.shortcutToken && navigator.onLine) {
+          userProfile.shortcutToken = generateSecureToken();
+          await setDoc(refProfile, {
+            email: currentUser.email,
+            gasUrl: userProfile.gasUrl || "",
+            shortcutToken: userProfile.shortcutToken,
+            updatedAt: new Date().toISOString()
+          }, { merge: true });
+        }
+      } catch (e) {}
+      syncGasVisibilityUI();
+      try { applyPrefs(prs); } catch (e) {}
+      try { applyOverview(ovs); } catch (e) {}
+
+      populateMonthsDropdown();
+      const [books] = await Promise.all([booksPromise, ensureCurrentSelectedMonthLoaded(false)]);
+      if (books) {
+        sharedBooks = books;
+        populateBookDropdown();
+      }
 
       renderAll();
     }
@@ -2750,6 +2789,7 @@
 
     function renderAll() {
       updateStarterBanner();
+      renderHomeCards();
       const mIdx = parseInt(selectMonth.value || "0", 10);
       const isShared = activeBookId !== "personal";
       const myEmail = (currentUser?.email || "").toLowerCase();
@@ -2807,7 +2847,20 @@
           });
           window.__projectStats = pStats;
           const warnEl = document.getElementById("txt-project-warn");
-          if (warnEl) warnEl.textContent = warnN ? `· ${warnN} 個接近上限` : "";
+          if (warnEl) warnEl.textContent = warnN ? `${warnN} 個接近上限` : "";
+          const topP = pStats.filter(x => x.budget > 0).sort((a, b) => (b.spent / b.budget) - (a.spent / a.budget))[0];
+          const pMain = document.getElementById("txt-project-main");
+          const pBar = document.getElementById("bar-project");
+          if (pMain) {
+            pMain.textContent = topP
+              ? (topP.spent > topP.budget ? `${topP.name}　超支 $${Math.round(topP.spent - topP.budget).toLocaleString()}` : `${topP.name}　剩 $${Math.round(topP.budget - topP.spent).toLocaleString()}`)
+              : "尚未設定預算金額";
+          }
+          if (pBar) {
+            const pc = topP ? Math.min(100, Math.round((topP.spent / topP.budget) * 100)) : 0;
+            pBar.style.width = pc + "%";
+            pBar.classList.toggle("is-warn", pc > 90);
+          }
         }
       }
 
@@ -3836,7 +3889,58 @@
       }));
     }
 
+    function renderHomeCards() {
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      /* 週期事件：訂閱 */
+      const subs = Array.isArray(subscriptions) ? subscriptions : [];
+      setTxt("home-sub-count", `(${subs.length})`);
+      if (!subs.length) {
+        setTxt("home-sub-main", "＋ 新增訂閱");
+        setTxt("home-sub-note", "訂閱與固定扣款");
+      } else {
+        const tot = Math.round(subs.reduce((a, x) => a + calcSubMonthlyShare(x), 0));
+        setTxt("home-sub-main", `每月 $${tot.toLocaleString()}`);
+        const now = new Date();
+        const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        let best = null;
+        subs.forEach(x => {
+          const rd = parseInt(x.remindDay, 10);
+          if (!rd || rd < 1) return;
+          const dim = (y, m) => new Date(y, m + 1, 0).getDate();
+          let d = new Date(today0.getFullYear(), today0.getMonth(), Math.min(rd, dim(today0.getFullYear(), today0.getMonth())));
+          if (d < today0) d = new Date(today0.getFullYear(), today0.getMonth() + 1, Math.min(rd, dim(today0.getFullYear(), today0.getMonth() + 1)));
+          const diff = Math.round((d - today0) / 86400000);
+          if (!best || diff < best.diff) best = { name: x.name, diff };
+        });
+        setTxt("home-sub-note", best ? `${best.name}　${best.diff === 0 ? "今天" : best.diff + " 天後"}` : "個人分攤合計");
+      }
+      /* 分期事件：貸款 */
+      const lns = Array.isArray(loans) ? loans : [];
+      setTxt("home-loan-count", `(${lns.length})`);
+      const lb = document.getElementById("home-loan-bar");
+      if (!lns.length) {
+        setTxt("home-loan-main", "＋ 新增貸款");
+        setTxt("home-loan-note", "房貸、車貸等分期");
+        if (lb) lb.style.width = "0%";
+      } else {
+        const monthly = Math.round(lns.reduce((a, x) => a + (Number(x.monthlyPayment) || 0), 0));
+        const total = lns.reduce((a, x) => a + Math.max(1, Number(x.total) || 1), 0);
+        const paid = lns.reduce((a, x) => a + Math.max(0, Number(x.paidAmount) || 0), 0);
+        const pct = Math.min(100, Math.max(0, Math.round((paid / total) * 100)));
+        setTxt("home-loan-main", `月還 $${monthly.toLocaleString()}`);
+        setTxt("home-loan-note", `已還本金 ${pct}%`);
+        if (lb) lb.style.width = pct + "%";
+      }
+    }
+    document.getElementById("btn-home-sub")?.addEventListener("click", () => openSubscriptionManager());
+    document.getElementById("btn-home-loan")?.addEventListener("click", () => {
+      if (!loans.length) { openLoanModal(-1); return; }
+      document.querySelector('.tabbar-item[data-tab="tab-assets"]')?.click();
+      setTimeout(() => document.getElementById("loans-list")?.scrollIntoView({ behavior: "smooth", block: "center" }), 150);
+    });
+
     function renderLoansList() {
+      renderHomeCards();
       const box = document.getElementById("loans-list");
       if (!box) return;
       if (!loans.length) {
@@ -4000,6 +4104,7 @@
     }
 
     function renderSubscriptionsList() {
+      renderHomeCards();
       const box = document.getElementById("sub-items-list");
       const sumEl = document.getElementById("sub-calc-summary");
       if (!box) return;
@@ -4281,7 +4386,67 @@
         new MutationObserver(function () { if (!ov.classList.contains('hidden')) reset(); })
           .observe(ov, { attributes: true, attributeFilter: ['class'] });
       }
-      function scan() { document.querySelectorAll('[role="dialog"]').forEach(attach); }
+      /* ---- 背景鎖定：任一彈窗開啟時，後面的頁面不會跟著滑動 ---- */
+      var root = document.documentElement;
+      function anyOpen() { return !!document.querySelector('[role="dialog"]:not(.hidden)'); }
+      function syncLock() { root.classList.toggle('modal-lock', anyOpen()); }
+      document.addEventListener('touchmove', function (e) {
+        if (!root.classList.contains('modal-lock')) return;
+        var el = e.target;
+        if (!el || !el.closest) return;
+        if (el.closest('input,select,textarea,[contenteditable="true"]')) return;
+        var dlg = el.closest('[role="dialog"]');
+        if (!dlg) { e.preventDefault(); return; }
+        while (el && el !== dlg.parentElement) {
+          var cs = getComputedStyle(el);
+          var sy = (cs.overflowY === 'auto' || cs.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 1;
+          var sx = (cs.overflowX === 'auto' || cs.overflowX === 'scroll') && el.scrollWidth > el.clientWidth + 1;
+          if (sy || sx) return;
+          el = el.parentElement;
+        }
+        e.preventDefault();
+      }, { passive: false });
+
+      /* ---- 點空白處關閉（記帳視窗與教學不適用；有輸入內容時不關，避免誤觸遺失） ---- */
+      var NO_BACKDROP_CLOSE = { 'qe-modal': 1, 'onboarding-modal': 1 };
+      function hasTyped(card) {
+        var fields = card.querySelectorAll('input:not([type=hidden]):not([type=file]):not([type=checkbox]):not([type=radio]):not([type=range]),textarea');
+        for (var i = 0; i < fields.length; i++) {
+          var f = fields[i];
+          if (f.readOnly || f.disabled) continue;
+          if (String(f.value || '').trim() !== '' && f.value !== f.defaultValue) return true;
+          if (String(f.value || '').trim() !== '' && f.defaultValue === '') return true;
+        }
+        return false;
+      }
+      function attachBackdrop(ov) {
+        if (ov.__bd) return;
+        ov.__bd = true;
+        var down = null;
+        ov.addEventListener('pointerdown', function (e) { down = e.target; }, true);
+        ov.addEventListener('click', function (e) {
+          if (e.target !== ov || down !== ov) return;
+          if (NO_BACKDROP_CLOSE[ov.id]) return;
+          var card = ov.querySelector('.modal-sheet, .qe-sheet');
+          if (card && hasTyped(card)) {
+            if (window.showToast) window.showToast('有尚未儲存的內容，請按右上角 ✕ 關閉', true);
+            return;
+          }
+          ov.classList.add('hidden');
+        });
+      }
+
+      function scan() {
+        document.querySelectorAll('[role="dialog"]').forEach(function (ov) {
+          attach(ov);
+          attachBackdrop(ov);
+          if (!ov.__lk) {
+            ov.__lk = true;
+            new MutationObserver(syncLock).observe(ov, { attributes: true, attributeFilter: ['class'] });
+          }
+        });
+        syncLock();
+      }
       scan();
       new MutationObserver(scan).observe(document.body, { childList: true });
     })();
