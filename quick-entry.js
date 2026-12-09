@@ -73,7 +73,7 @@ const CatIconDB = (() => {
 
 const GEMINI_KEY_STORAGE = "financeGeminiApiKeyV1";
 const catIconUrlCache = new Map();
-const catIconMetaCache = new Map(); // "custom" | "ai" | null
+const catIconMetaCache = new Map();
 let pendingAiAction = null;
 
 function makeMainIconKey(mainCat) {
@@ -142,13 +142,13 @@ async function hydrateCategoryIconEl(el, key, mainCat, subCat) {
   }
 }
 
-// ===== 關鍵字自動判別（顏色、圓標字元/符號、AI 生成主體描述） =====
+// ===== 關鍵字自動判別（顏色、圓標字元、AI 生成主體描述） =====
 const KEYWORD_RULES = [
-  { kw: ["餐", "食", "飲", "早", "午", "晚", "咖", "茶", "飲", "點心", "聚餐", "宵夜", "鍋", "燒肉", "麵", "飯", "超商", "超市"], color: "#c98663", glyph: "餐", subject: "coffee cup and warm meal" },
+  { kw: ["餐", "食", "飲", "早", "午", "晚", "咖", "茶", "點心", "聚餐", "宵夜", "鍋", "燒肉", "麵", "飯", "超商", "超市"], color: "#c98663", glyph: "餐", subject: "coffee cup and warm meal" },
   { kw: ["交", "捷", "鐵", "車", "機", "油", "停", "uber", "計程車", "公車", "高鐵", "台鐵", "航", "船", "票"], color: "#6694ad", glyph: "行", subject: "simple transit train front" },
   { kw: ["購", "衣", "服", "飾", "網購", "日用", "商", "買", "包", "鞋", "妝"], color: "#be7a96", glyph: "購", subject: "simple tote shopping bag" },
   { kw: ["娛", "影", "電影", "遊", "戲", "訂閱", "旅", "玩", "唱", "k", "票券", "音樂"], color: "#8e7eb3", glyph: "樂", subject: "playful star and ticket" },
-  { kw: ["個", "髮", "理髮", "美容", "治裝", "交際", "禮", "保養", " spa"], color: "#5e9c96", glyph: "我", subject: "minimalist mirror and comb" },
+  { kw: ["個", "髮", "理髮", "美容", "治裝", "交際", "禮", "保養", "spa"], color: "#5e9c96", glyph: "我", subject: "minimalist mirror and comb" },
   { kw: ["醫", "藥", "診", "牙", "保健", "健檢", "醫院", "維他命"], color: "#c96f6b", glyph: "醫", subject: "simple medical cross" },
   { kw: ["家", "居", "房", "租", "貸", "水電", "瓦斯", "網", "電信", "修", "電器", "家具"], color: "#7983b5", glyph: "居", subject: "simple cozy house" },
   { kw: ["家庭", "孝親", "家人", "長輩", "小孩", "育兒", "爸", "媽"], color: "#c4965a", glyph: "家", subject: "warm heart and home roof" },
@@ -202,6 +202,41 @@ function openCatAiKeyModal(actionFn) {
   setTimeout(() => inp?.focus(), 60);
 }
 
+// ===== 將 SVG 字串安全轉為高解析 PNG Blob 存入 IndexedDB =====
+async function svgStringToPngBlob(svgCode, size = 256) {
+  let cleanSvg = String(svgCode || "").trim();
+  const m = cleanSvg.match(/<svg[\s\S]*?<\/svg>/i);
+  if (!m) throw new Error("AI 回傳格式無法解析為 SVG 圖示");
+  cleanSvg = m[0];
+  if (!/xmlns=/.test(cleanSvg)) {
+    cleanSvg = cleanSvg.replace(/<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  // 移除任何潛在腳本標籤或事件屬性確保安全
+  cleanSvg = cleanSvg
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/\son\w+="[^"]*"/gi, "")
+    .replace(/\son\w+='[^']*'/gi, "");
+
+  const svgBlob = new Blob([cleanSvg], { type: "image/svg+xml;charset=utf-8" });
+  const svgUrl = URL.createObjectURL(svgBlob);
+  try {
+    const img = new Image();
+    img.src = svgUrl;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, size, size);
+    return await new Promise((res, rej) => {
+      canvas.toBlob(b => (b ? res(b) : rej(new Error("SVG 轉 PNG 失敗"))), "image/png", 0.92);
+    });
+  } finally {
+    URL.revokeObjectURL(svgUrl);
+  }
+}
+
+// ===== 使用免費版文字模型（gemini-2.5-flash-lite / gemini-3.1-flash-lite-preview）生成莫蘭迪圓形 SVG 圖示 =====
 async function generateMorandiCircleIconWithGemini(labelName, mainCat = "", subCat = "") {
   const apiKey = getStoredGeminiApiKey();
   if (!apiKey) {
@@ -209,38 +244,49 @@ async function generateMorandiCircleIconWithGemini(labelName, mainCat = "", subC
   }
   const vis = detectCategoryVisual(mainCat || labelName, subCat);
   const prompt = [
-    `Create a full-bleed circular UI category icon filling almost the entire 1:1 canvas edge-to-edge with minimal margin or whitespace.`,
-    `Background is a solid soft low-saturation Morandi pastel circle (${vis.color}).`,
-    `Center motif is a very clean, simple, bold monoline icon representing "${labelName}" (${vis.subject}).`,
-    `Keep lines ultra-clean and uncluttered, no text, no numbers, no outer square border, no drop shadow.`
-  ].join(" ");
+    `Generate ONLY a single clean, valid <svg viewBox="0 0 100 100" width="256" height="256" xmlns="http://www.w3.org/2000/svg">...</svg> code snippet. No markdown fences, no explanation.`,
+    `Design rules:`,
+    `1. Full-bleed solid circular background: <circle cx="50" cy="50" r="50" fill="${vis.color}" />.`,
+    `2. Inside the circle, draw a large, bold, ultra-minimalist monoline vector icon representing "${labelName}" (${vis.subject}) occupying about 62% of the circle area (centered around 50,50, minimal padding, not tiny).`,
+    `3. Use dark charcoal stroke (#252c37) or crisp off-white stroke (#f8fafc) with stroke-width="5.5", stroke-linecap="round", stroke-linejoin="round", fill="none" (use minimal simple geometric primitives: circle, rect, line, path, polyline).`,
+    `4. Strictly NO <text> tags, NO letters/numbers, NO filters/shadows, and keep the shapes clean and recognizable.`
+  ].join("\n");
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { responseModalities: ["IMAGE", "TEXT"] }
-    })
-  });
-  if (!res.ok) {
-    const errTxt = await res.text().catch(() => "");
-    throw new Error(`Gemini API 呼叫失敗（${res.status}）${errTxt ? "：" + errTxt.slice(0, 120) : ""}`);
+  const freeModels = [
+    "gemini-2.5-flash-lite",
+    "gemini-3.1-flash-lite-preview",
+    "gemini-2.5-flash"
+  ];
+
+  let lastErrMsg = "";
+  for (const modelName of freeModels) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.4, maxOutputTokens: 1024 }
+      })
+    });
+    if (!res.ok) {
+      let detail = "";
+      try {
+        const errJson = await res.json();
+        detail = errJson?.error?.message || "";
+      } catch (e) {}
+      lastErrMsg = `HTTP ${res.status}${detail ? "：" + detail : ""}`;
+      if (res.status === 404 || res.status === 429) continue;
+      throw new Error(`Gemini 呼叫失敗（${lastErrMsg}）`);
+    }
+    const json = await res.json();
+    const parts = json?.candidates?.[0]?.content?.parts || [];
+    const txt = parts.map(p => p.text || "").join("\n");
+    if (txt && /<svg/i.test(txt)) {
+      return await svgStringToPngBlob(txt, 256);
+    }
   }
-  const json = await res.json();
-  const parts = json?.candidates?.[0]?.content?.parts || [];
-  const imgPart = parts.find(p => p.inlineData && p.inlineData.data);
-  if (!imgPart) {
-    throw new Error("Gemini 未回傳圖片資料，請稍後再試");
-  }
-  const mime = imgPart.inlineData.mimeType || "image/png";
-  const binStr = atob(imgPart.inlineData.data);
-  const len = binStr.length;
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i++) bytes[i] = binStr.charCodeAt(i);
-  const rawBlob = new Blob([bytes], { type: mime });
-  return await compressImage(rawBlob, 256, 0.85);
+  throw new Error(`免費模型暫時無法生成（${lastErrMsg || "請稍後再試"}）`);
 }
 
 function bindCategoryIconManagerUI() {
@@ -2418,7 +2464,6 @@ function renderCategoryChips() {
 
   sRow.querySelectorAll(".qe-s-chip").forEach(btn => {
     const sKey = btn.dataset.skey;
-    const sName = btn.dataset.s;
     if (sKey && !catIconUrlCache.has(sKey)) {
       CatIconDB.get(sKey).then(blob => {
         if (blob) {
