@@ -3766,6 +3766,76 @@
     });
 
 
+    let loanTierDraft = [];
+
+    function getActiveRateForLoan(ln) {
+      const tiers = Array.isArray(ln?.rateTiers) ? ln.rateTiers : [];
+      const curPeriod = (parseInt(ln?.paidMonths || "0", 10) || 0) + 1;
+      if (tiers.length) {
+        const hit = tiers.find(t => {
+          const s = parseInt(t.startMonth || "1", 10) || 1;
+          const e = t.endMonth ? (parseInt(t.endMonth, 10) || Infinity) : Infinity;
+          return curPeriod >= s && curPeriod <= e;
+        });
+        if (hit && hit.rate !== undefined && hit.rate !== "") return Number(hit.rate) || 0;
+        const last = tiers[tiers.length - 1];
+        if (last && last.rate !== undefined && last.rate !== "") return Number(last.rate) || 0;
+      }
+      return Number(ln?.rate) || 0;
+    }
+
+    function formatLoanTiersSummary(ln) {
+      const tiers = Array.isArray(ln?.rateTiers) ? ln.rateTiers : [];
+      if (!tiers.length) return "";
+      return tiers.map(t => {
+        const s = parseInt(t.startMonth || "1", 10) || 1;
+        const eTxt = t.endMonth ? `第${s}–${parseInt(t.endMonth, 10)}期` : `第${s}期起`;
+        return `${eTxt} ${Number(t.rate) || 0}%`;
+      }).join(" · ");
+    }
+
+    function calcSteppedMonthlyPayment(principal, totalMonths, paidMonths, defaultRate, tiers) {
+      const P = Math.max(0, Number(principal) || 0);
+      const nTotal = Math.max(1, parseInt(totalMonths || "0", 10) || 0);
+      const nPaid = Math.max(0, parseInt(paidMonths || "0", 10) || 0);
+      const remMonths = Math.max(1, nTotal - nPaid);
+      const activeRate = getActiveRateForLoan({ paidMonths: nPaid, rate: defaultRate, rateTiers: tiers });
+      const r = activeRate / 100 / 12;
+      if (P <= 0 || nTotal <= 0) return 0;
+      if (r > 0) {
+        return Math.round((P * r * Math.pow(1 + r, remMonths)) / (Math.pow(1 + r, remMonths) - 1));
+      }
+      return Math.round(P / remMonths);
+    }
+
+    function renderLoanTiersEditor() {
+      const box = document.getElementById("ln-tiers-list");
+      if (!box) return;
+      if (!loanTierDraft.length) {
+        box.innerHTML = `<div class="text-[11px] text-slate-400 py-1">單一利率模式（上方「預設／目前年利率」）；若有多段利率可點「+ 新增區段」。</div>`;
+        return;
+      }
+      box.innerHTML = loanTierDraft.map((t, i) => `
+        <div class="grid grid-cols-7 gap-1 items-center bg-slate-900/40 p-1.5 rounded-lg border">
+          <input type="number" inputmode="numeric" min="1" data-ti="${i}" data-tf="startMonth" class="ln-tier-inp col-span-2 p-1 text-center" placeholder="起期" value="${t.startMonth ?? ""}">
+          <input type="number" inputmode="numeric" min="1" data-ti="${i}" data-tf="endMonth" class="ln-tier-inp col-span-2 p-1 text-center" placeholder="迄期(空=末)" value="${t.endMonth ?? ""}">
+          <input type="number" inputmode="decimal" step="0.001" data-ti="${i}" data-tf="rate" class="ln-tier-inp col-span-2 p-1 text-right" placeholder="利率%" value="${t.rate ?? ""}">
+          <button type="button" data-tdel="${i}" class="ln-tier-del text-rose-400 font-bold text-center">×</button>
+        </div>`).join("");
+
+      box.querySelectorAll(".ln-tier-inp").forEach(inp => inp.addEventListener("input", () => {
+        const ti = parseInt(inp.dataset.ti, 10);
+        const tf = inp.dataset.tf;
+        if (!loanTierDraft[ti]) return;
+        loanTierDraft[ti][tf] = tf === "rate" ? (parseFloat(inp.value) || 0) : (inp.value === "" ? "" : (parseInt(inp.value, 10) || ""));
+      }));
+
+      box.querySelectorAll(".ln-tier-del").forEach(btn => btn.addEventListener("click", () => {
+        loanTierDraft.splice(parseInt(btn.dataset.tdel, 10), 1);
+        renderLoanTiersEditor();
+      }));
+    }
+
     function renderLoansList() {
       const box = document.getElementById("loans-list");
       if (!box) return;
@@ -3783,15 +3853,17 @@
         const remain = Math.max(0, Math.round(total - paidAmt));
         const pct = Math.min(100, Math.max(0, Math.round((paidAmt / total) * 100)));
         const mPmt = Math.round(Number(ln.monthlyPayment) || 0);
-        const rate = Number(ln.rate) || 0;
+        const activeRate = getActiveRateForLoan(ln);
+        const tiersSummary = formatLoanTiersSummary(ln);
         const pMonths = parseInt(ln.paidMonths || "0", 10) || 0;
         const tMonths = parseInt(ln.months || "0", 10) || 0;
         return `
           <div class="glass-card p-3 space-y-2 text-xs">
             <div class="flex justify-between items-start gap-2">
               <div class="min-w-0">
-                <div class="font-bold text-sm truncate">${window.esc(ln.name)} <span class="text-[11px] text-amber-400">年息 ${rate}%</span></div>
+                <div class="font-bold text-sm truncate">${window.esc(ln.name)} <span class="text-[11px] text-amber-400">目前年息 ${activeRate}%</span></div>
                 <div class="text-[11px] text-slate-400 truncate">扣款戶：${window.esc(ln.account || "未指定")}${ln.payDay ? " · 每月 " + ln.payDay + " 號" : ""}${tMonths ? ` · ${pMonths}/${tMonths} 期` : ""}</div>
+                ${tiersSummary ? `<div class="text-[10px] text-cyan-400 mt-0.5 truncate">分段：${window.esc(tiersSummary)}</div>` : ""}
               </div>
               <div class="text-right shrink-0">
                 <div class="text-base font-extrabold text-rose-400">剩 $${remain.toLocaleString()}</div>
@@ -3850,37 +3922,58 @@
       document.getElementById("ln-name").value = ln?.name || "";
       document.getElementById("ln-acc").innerHTML = `<option value="">（不綁定帳戶）</option>` + accs.map(a => `<option value="${window.esc(a.name)}" ${a.name === defAcc ? "selected" : ""}>${window.esc(a.name)}</option>`).join("");
       document.getElementById("ln-total").value = ln?.total ?? 0;
-      document.getElementById("ln-rate").value = ln?.rate ?? 2.185;
+      document.getElementById("ln-rate").value = ln?.rate ?? 1.775;
       document.getElementById("ln-months").value = ln?.months ?? 360;
       document.getElementById("ln-paid-months").value = ln?.paidMonths ?? 0;
       document.getElementById("ln-pay-day").value = ln?.payDay ?? 15;
       document.getElementById("ln-monthly").value = ln?.monthlyPayment ?? 0;
       document.getElementById("ln-paid-amt").value = ln?.paidAmount ?? 0;
+      loanTierDraft = Array.isArray(ln?.rateTiers) ? ln.rateTiers.map(t => ({ ...t })) : [];
+      renderLoanTiersEditor();
       document.getElementById("btn-save-loan").dataset.editIdx = String(editIdx);
       document.getElementById("loan-modal").classList.remove("hidden");
       if (window.lucide) window.lucide.createIcons();
     }
 
     document.getElementById("btn-add-loan-modal")?.addEventListener("click", () => openLoanModal(-1));
+    document.getElementById("btn-ln-add-tier")?.addEventListener("click", () => {
+      const last = loanTierDraft[loanTierDraft.length - 1];
+      const nextStart = last ? ((parseInt(last.endMonth || "0", 10) || (parseInt(last.startMonth || "1", 10) + 11)) + 1) : 1;
+      const defRate = parseFloat(document.getElementById("ln-rate").value) || 1.775;
+      loanTierDraft.push({ startMonth: nextStart, endMonth: nextStart + 11, rate: defRate });
+      renderLoanTiersEditor();
+    });
     document.getElementById("btn-ln-auto-pmt")?.addEventListener("click", () => {
-      const P = parseFloat(document.getElementById("ln-total").value) || 0;
-      const r = (parseFloat(document.getElementById("ln-rate").value) || 0) / 100 / 12;
-      const n = parseInt(document.getElementById("ln-months").value, 10) || 0;
-      if (P > 0 && n > 0) {
-        const pmt = r > 0 ? (P * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1) : (P / n);
-        document.getElementById("ln-monthly").value = Math.round(pmt);
-        window.showToast(`已試算每月本息約 NT$ ${Math.round(pmt).toLocaleString()}`);
+      const total = parseFloat(document.getElementById("ln-total").value) || 0;
+      const paidAmt = parseFloat(document.getElementById("ln-paid-amt").value) || 0;
+      const remPrincipal = Math.max(0, total - paidAmt);
+      const months = parseInt(document.getElementById("ln-months").value, 10) || 0;
+      const paidMonths = parseInt(document.getElementById("ln-paid-months").value, 10) || 0;
+      const rate = parseFloat(document.getElementById("ln-rate").value) || 0;
+      if (remPrincipal > 0 && months > 0) {
+        const pmt = calcSteppedMonthlyPayment(remPrincipal, months, paidMonths, rate, loanTierDraft);
+        const curRate = getActiveRateForLoan({ paidMonths, rate, rateTiers: loanTierDraft });
+        document.getElementById("ln-monthly").value = pmt;
+        window.showToast(`依目前年息 ${curRate}% 試算月還款約 NT$ ${pmt.toLocaleString()}`);
       }
     });
     document.getElementById("btn-save-loan")?.addEventListener("click", async (e) => {
       const name = document.getElementById("ln-name").value.trim();
       const total = parseFloat(document.getElementById("ln-total").value) || 0;
       if (!name || total <= 0) return window.showToast("請填寫貸款名稱與大於 0 的貸款總額", true);
+      const cleanedTiers = loanTierDraft
+        .map(t => ({
+          startMonth: Math.max(1, parseInt(t.startMonth || "1", 10) || 1),
+          endMonth: t.endMonth === "" || t.endMonth === undefined || t.endMonth === null ? "" : Math.max(1, parseInt(t.endMonth, 10) || 1),
+          rate: Number(t.rate) || 0
+        }))
+        .sort((a, b) => a.startMonth - b.startMonth);
       const rec = {
         name,
         account: document.getElementById("ln-acc").value || "",
         total,
         rate: parseFloat(document.getElementById("ln-rate").value) || 0,
+        rateTiers: cleanedTiers,
         months: parseInt(document.getElementById("ln-months").value, 10) || 0,
         paidMonths: parseInt(document.getElementById("ln-paid-months").value, 10) || 0,
         payDay: parseInt(document.getElementById("ln-pay-day").value, 10) || 0,
@@ -4068,35 +4161,51 @@
 
   <!-- 貸款管理（房貸、車貸等）彈窗 -->
   <div id="loan-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="modal-sheet w-full max-w-lg p-5 space-y-3 max-h-[90vh] overflow-y-auto text-xs">
-      <div class="flex justify-between items-center border-b pb-2.5">
+    <div class="modal-sheet w-full max-w-lg px-5 max-h-[90vh]">
+      <div class="flex justify-between items-center border-b">
         <h3 class="text-base font-bold" id="loan-modal-title">新增貸款追蹤</h3>
         <button aria-label="關閉視窗" onclick="document.getElementById('loan-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div><span class="text-slate-400 block mb-0.5">貸款名稱</span><input type="text" id="ln-name" class="w-full p-2" placeholder="例：房貸、車貸"></div>
-        <div><span class="text-slate-400 block mb-0.5">扣款／對應帳戶</span><select id="ln-acc" class="w-full p-2"></select></div>
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div><span class="text-slate-400 block mb-0.5">貸款總額 (NT$)</span><input type="number" inputmode="decimal" id="ln-total" class="w-full p-2" value="0"></div>
-        <div><span class="text-slate-400 block mb-0.5">年利率 (%)</span><input type="number" inputmode="decimal" step="0.01" id="ln-rate" class="w-full p-2" value="2.185"></div>
-      </div>
-      <div class="grid grid-cols-3 gap-2">
-        <div><span class="text-slate-400 block mb-0.5">總期數（月）</span><input type="number" inputmode="numeric" id="ln-months" class="w-full p-2" value="360"></div>
-        <div><span class="text-slate-400 block mb-0.5">已還期數</span><input type="number" inputmode="numeric" id="ln-paid-months" class="w-full p-2" value="0"></div>
-        <div><span class="text-slate-400 block mb-0.5">每月還款日</span><input type="number" inputmode="numeric" min="1" max="31" id="ln-pay-day" class="w-full p-2" value="15"></div>
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div>
-          <div class="flex items-center justify-between gap-1">
-            <span class="text-slate-400">月還款金額</span>
-            <button type="button" id="btn-ln-auto-pmt" class="text-[10px] font-bold text-cyan-400">試算本息</button>
-          </div>
-          <input type="number" inputmode="decimal" id="ln-monthly" class="w-full p-2 mt-0.5" value="0">
+      <div class="modal-scroll-body space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-2">
+          <div><span class="text-slate-400 block mb-0.5">貸款名稱</span><input type="text" id="ln-name" class="w-full p-2" placeholder="例：房貸、車貸"></div>
+          <div><span class="text-slate-400 block mb-0.5">扣款／對應帳戶</span><select id="ln-acc" class="w-full p-2"></select></div>
         </div>
-        <div><span class="text-slate-400 block mb-0.5">已還本金累計 (NT$)</span><input type="number" inputmode="decimal" id="ln-paid-amt" class="w-full p-2" value="0"></div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><span class="text-slate-400 block mb-0.5">貸款總額 (NT$)</span><input type="number" inputmode="decimal" id="ln-total" class="w-full p-2" value="0"></div>
+          <div><span class="text-slate-400 block mb-0.5">預設／目前年利率 (%)</span><input type="number" inputmode="decimal" step="0.001" id="ln-rate" class="w-full p-2" value="1.775"></div>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div><span class="text-slate-400 block mb-0.5">總期數（月）</span><input type="number" inputmode="numeric" id="ln-months" class="w-full p-2" value="360"></div>
+          <div><span class="text-slate-400 block mb-0.5">已還期數</span><input type="number" inputmode="numeric" id="ln-paid-months" class="w-full p-2" value="0"></div>
+          <div><span class="text-slate-400 block mb-0.5">每月還款日</span><input type="number" inputmode="numeric" min="1" max="31" id="ln-pay-day" class="w-full p-2" value="15"></div>
+        </div>
+
+        <div class="p-2.5 rounded-xl bg-slate-800/40 border space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="font-bold text-cyan-400">分段利率設定（選填）</div>
+              <div class="text-[10px] text-slate-400">依期數區間設定不同年利率（迄期留空表示至貸款結束）</div>
+            </div>
+            <button type="button" id="btn-ln-add-tier" class="px-2.5 py-1 rounded-lg btn-secondary text-[11px] font-bold shrink-0">+ 新增區段</button>
+          </div>
+          <div id="ln-tiers-list" class="space-y-1.5"></div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-slate-400">月還款金額</span>
+              <button type="button" id="btn-ln-auto-pmt" class="text-[10px] font-bold text-cyan-400">試算本息</button>
+            </div>
+            <input type="number" inputmode="decimal" id="ln-monthly" class="w-full p-2 mt-0.5" value="0">
+          </div>
+          <div><span class="text-slate-400 block mb-0.5">已還本金累計 (NT$)</span><input type="number" inputmode="decimal" id="ln-paid-amt" class="w-full p-2" value="0"></div>
+        </div>
       </div>
-      <button type="button" id="btn-save-loan" class="w-full py-3 rounded-xl btn-primary font-bold">儲存貸款設定</button>
+      <div class="modal-sticky-foot">
+        <button type="button" id="btn-save-loan" class="w-full py-3 rounded-xl btn-primary font-bold">儲存貸款設定</button>
+      </div>
     </div>
   </div>
 
