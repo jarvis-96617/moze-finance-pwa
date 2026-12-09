@@ -320,7 +320,7 @@
       #assets-list { display:block; column-count:3; column-gap:12px; }
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
-  
+
     /* 薪資分配緊湊單列與貸款/訂閱卡片樣式 */
     .sal-compact-row {
       display: grid;
@@ -356,14 +356,13 @@
       transition: transform .18s ease;
       touch-action: pan-y;
     }
-
   </style>
   <link rel="stylesheet" href="modern-theme.css?v=20">
   <link rel="stylesheet" href="themes.css?v=3">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
-  <!-- 0. 開機載入動畫（選項 B：加粗大外圈進度環 + Icon 隨進度淡化） -->
+  <!-- 0. 開機載入動畫 -->
   <style>
     #boot-loader{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;
       background:radial-gradient(60% 45% at 15% 10%,rgba(127,181,176,.22),transparent 70%),radial-gradient(55% 45% at 90% 85%,rgba(139,152,194,.22),transparent 70%),#141b29;
@@ -473,7 +472,7 @@
       <div id="auth-info" class="hidden text-xs text-emerald-300 bg-emerald-500/15 p-3 rounded-xl border border-emerald-400/30"></div>
 
       <p class="text-[11px] text-slate-400 leading-relaxed pt-1">
-        登入即表示了解：帳務文字存於雲端資料庫供跨裝置同步，記帳照片僅存於您手機本機，隨時可於「更多」頁面完整匯出或刪除帳號。
+        登入即表示了解：帳務文字存於雲端資料庫供跨裝置同步，記帳照片與自訂類別圖示僅存於您手機本機，隨時可於「更多」頁面完整匯出或刪除帳號。
       </p>
     </div>
   </div>
@@ -917,6 +916,7 @@
         <div id="project-budget-list" class="grid grid-cols-1 gap-2 pt-3"></div>
       </div>
     </div>
+
     <nav class="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-30 grid grid-cols-5 items-center gap-1">
       <button type="button" class="tabbar-item active" data-tab="tab-ledger">
         <i data-lucide="receipt-text" class="w-5 h-5"></i>
@@ -977,8 +977,8 @@
           <p>您的記帳明細、自訂分類、專案預算與帳戶餘額皆依帳號隔離儲存於 Firebase Firestore，僅您本人可讀寫；共同帳本僅受邀且完成信箱驗證的成員可共同檢視與記帳。</p>
         </div>
         <div class="p-2.5 rounded-xl bg-slate-800/40 border">
-          <div class="font-bold text-slate-100 mb-1">2. 記帳照片僅存於手機本機</div>
-          <p>附加的收據或餐點照片只儲存在您目前手機瀏覽器的本機空間（IndexedDB），不會上傳雲端。若更換手機或清除瀏覽器網站資料，請先至「更多 → 照片備份／還原」匯出 ZIP 備份。</p>
+          <div class="font-bold text-slate-100 mb-1">2. 記帳照片與自訂類別圖示存於本機</div>
+          <p>附加的收據或餐點照片、自訂類別圖示與本機 Gemini API Key 皆儲存在您目前手機瀏覽器的本機空間（IndexedDB / localStorage），不會上傳雲端。若更換手機或清除瀏覽器網站資料，請先至「更多 → 照片備份／還原」匯出 ZIP 備份。</p>
         </div>
         <div class="p-2.5 rounded-xl bg-slate-800/40 border">
           <div class="font-bold text-slate-100 mb-1">3. 資料自主與刪除權利</div>
@@ -1042,21 +1042,60 @@
         <button aria-label="關閉視窗" onclick="document.getElementById('manage-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
 
-      <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2 min-w-0">
-        <div class="font-bold pb-1 border-b">自訂類別（新增 / 刪除）</div>
+      <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2.5 min-w-0">
+        <div class="font-bold pb-1 border-b">自訂類別與圓形圖示（主類 / 子類皆支援）</div>
         <div class="flex gap-1.5 min-w-0">
           <input type="text" id="new-main-cat" class="flex-1 min-w-0 p-2" placeholder="新主類別名稱">
-          <button id="btn-add-main-cat" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">新增主類</button>
+          <button id="btn-add-main-cat" type="button" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">新增主類</button>
         </div>
         <div class="flex gap-1.5 min-w-0">
           <select id="manage-main-cat-select" aria-label="選擇主類別" class="flex-1 min-w-0 p-2"></select>
-          <button id="btn-del-main-cat" class="px-3 py-1.5 btn-secondary rounded-xl text-rose-400 font-semibold shrink-0">刪主類</button>
+          <button id="btn-del-main-cat" type="button" class="px-3 py-1.5 btn-secondary rounded-xl text-rose-400 font-semibold shrink-0">刪主類</button>
         </div>
+
+        <!-- 主類別圖示設定列（上傳圖片 / 點擊 AI 生成 / 自動判別重設） -->
+        <div id="main-cat-icon-box" class="p-2.5 rounded-xl bg-slate-900/40 border space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <div id="main-cat-icon-preview" class="w-9 h-9 rounded-full overflow-hidden flex items-center justify-center text-white font-extrabold text-sm shrink-0"></div>
+              <div class="min-w-0">
+                <div id="main-cat-icon-title" class="font-bold text-xs truncate">主類別圖示</div>
+                <div id="main-cat-icon-status" class="text-[10px] text-slate-400 truncate">自動判別 / 預設圓標</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <label for="main-cat-icon-file" class="px-2 py-1 rounded-lg btn-secondary text-[11px] font-bold cursor-pointer">上傳圖片</label>
+              <input type="file" id="main-cat-icon-file" accept="image/*" class="hidden">
+              <button type="button" id="btn-main-cat-ai-icon" class="px-2 py-1 rounded-lg btn-primary text-[11px] font-bold">AI 生成</button>
+              <button type="button" id="btn-main-cat-reset-icon" class="px-2 py-1 rounded-lg btn-secondary text-[11px] font-semibold">重設</button>
+            </div>
+          </div>
+        </div>
+
         <div class="flex gap-1.5 min-w-0">
           <input type="text" id="new-sub-cat" class="flex-1 min-w-0 p-2" placeholder="新子類別名稱">
-          <button id="btn-add-sub-cat" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">新增子類</button>
+          <button id="btn-add-sub-cat" type="button" class="px-3 py-1.5 btn-primary rounded-xl font-semibold shrink-0">新增子類</button>
         </div>
         <div id="sub-cat-chips" class="flex flex-wrap gap-1.5 pt-1"></div>
+
+        <!-- 子類別圖示設定列（點選上方子類別晶片即可管理該子類別圖示） -->
+        <div id="sub-cat-icon-box" class="p-2.5 rounded-xl bg-slate-900/40 border space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <div id="sub-cat-icon-preview" class="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center text-white font-extrabold text-xs shrink-0"></div>
+              <div class="min-w-0">
+                <div id="sub-cat-icon-title" class="font-bold text-xs truncate">子類別圖示</div>
+                <div id="sub-cat-icon-status" class="text-[10px] text-slate-400 truncate">點選上方子類別即可設定</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <label for="sub-cat-icon-file" class="px-2 py-1 rounded-lg btn-secondary text-[11px] font-bold cursor-pointer">上傳圖片</label>
+              <input type="file" id="sub-cat-icon-file" accept="image/*" class="hidden">
+              <button type="button" id="btn-sub-cat-ai-icon" class="px-2 py-1 rounded-lg btn-primary text-[11px] font-bold">AI 生成</button>
+              <button type="button" id="btn-sub-cat-reset-icon" class="px-2 py-1 rounded-lg btn-secondary text-[11px] font-semibold">重設</button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2.5 min-w-0">
@@ -1120,24 +1159,29 @@
 
       <div class="p-3 rounded-2xl bg-slate-800/40 space-y-2 min-w-0">
         <button type="button" id="btn-toggle-adv-cfg" class="w-full flex items-center justify-between font-bold text-left">
-          <span>進階整合：個人 Google Sheet (GAS) 與 iOS 捷徑</span>
+          <span>進階整合：個人 Google Sheet (GAS)、iOS 捷徑與 Gemini API Key</span>
           <span class="flex items-center gap-1 text-[11px] text-slate-400">
             <span id="txt-adv-cfg-label">展開</span>
             <i id="ico-adv-cfg-chevron" data-lucide="chevron-down" class="w-3.5 h-3.5 transition-transform"></i>
           </span>
         </button>
         <div id="adv-cfg-body" class="hidden space-y-2 pt-2 border-t">
-          <p class="text-[11px] text-slate-400">一般記帳與雲端備份無需設定此區；僅供自建 Google Apps Script 試算表或 iOS 自動化捷徑使用。</p>
+          <p class="text-[11px] text-slate-400">一般記帳與雲端備份無需設定此區；Gemini API Key 僅存於本機，點擊「AI 生成」時才會呼叫您自己的額度。</p>
+          <div>
+            <span class="text-slate-400">個人 Gemini API Key（選填，僅存本機）</span>
+            <input type="password" id="cfg-gemini-api-key" autocomplete="off" class="w-full min-w-0 p-2 mt-1 font-mono" placeholder="AIza...（可至 Google AI Studio 申請）">
+            <div class="text-[10px] text-slate-400 mt-0.5">申請位置：Google AI Studio（aistudio.google.com）建立 API Key，只保存在此裝置瀏覽器。</div>
+          </div>
           <div><span class="text-slate-400">個人 GAS 網址（選填）</span><input type="url" id="cfg-gas-url" class="w-full min-w-0 p-2 mt-1" placeholder="https://script.google.com/macros/s/.../exec"></div>
           <div>
             <span class="text-slate-400">iOS 捷徑專屬 Token</span>
             <div class="flex gap-1.5 mt-1 min-w-0">
               <input type="text" id="cfg-shortcut-token" class="flex-1 min-w-0 p-2 font-mono" readonly>
-              <button id="btn-gen-token" class="px-2.5 py-1.5 btn-secondary rounded-xl shrink-0">重新產生</button>
+              <button id="btn-gen-token" type="button" class="px-2.5 py-1.5 btn-secondary rounded-xl shrink-0">重新產生</button>
             </div>
             <div class="text-xs text-slate-400 mt-1 break-all" id="cfg-uid-display"></div>
           </div>
-          <button id="btn-save-profile-cfg" class="w-full py-2.5 btn-primary font-bold rounded-xl">儲存進階設定</button>
+          <button id="btn-save-profile-cfg" type="button" class="w-full py-2.5 btn-primary font-bold rounded-xl">儲存進階設定</button>
         </div>
       </div>
     </div>
@@ -1300,6 +1344,7 @@
     const STARTER_DISMISSED_KEY = "financeStarterDismissedV1";
     const PROJ_COLLAPSED_KEY = "mozeProjCollapsedV1";
     const HAS_SESSION_KEY = "financeHasSessionV1";
+    const GEMINI_KEY_STORAGE = "financeGeminiApiKeyV1";
 
     const DEFAULT_CATEGORIES = {
       "飲食": ["早餐", "午餐", "晚餐", "飲料/點心", "聚餐"],
@@ -1353,6 +1398,7 @@
     let portfolioByMonth = {};
     let categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
     let projects = [];
+    let selectedSubCatInManage = "";
 
     let subscriptions = [];
     let loans = [];
@@ -1652,7 +1698,7 @@
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        ["book-picker-modal", "manage-modal", "stock-modal", "salary-modal", "accounts-modal", "add-account-modal", "qe-modal", "drafts-modal", "csv-modal", "wizard-modal", "invoice-modal", "photo-modal", "onboarding-modal", "privacy-modal", "feedback-modal", "delete-account-modal", "profile-modal"].forEach(id => {
+        ["book-picker-modal", "manage-modal", "stock-modal", "salary-modal", "accounts-modal", "add-account-modal", "qe-modal", "drafts-modal", "csv-modal", "wizard-modal", "invoice-modal", "photo-modal", "onboarding-modal", "privacy-modal", "feedback-modal", "delete-account-modal", "profile-modal", "cat-ai-key-modal"].forEach(id => {
           document.getElementById(id)?.classList.add("hidden");
         });
       }
@@ -1673,8 +1719,8 @@
         desc: "切到「資產」分頁可查看各銀行、現金、信用卡與證券現值，並自動試算各扣款帳戶還差多少錢（補水試算）。"
       },
       {
-        title: "4. 備份與照片儲存小提醒",
-        desc: "帳務文字已安全同步於雲端；記帳附上的照片僅存於您手機本機（不上傳雲端）。換手機前記得至「更多 → 照片備份／還原」匯出保存。"
+        title: "4. 備份與本機資料小提醒",
+        desc: "帳務文字已安全同步於雲端；記帳照片與自訂類別圖示存於手機本機（不上傳雲端）。換手機前記得至「更多 → 照片備份／還原」匯出保存。"
       }
     ];
     let onbIdx = 0;
@@ -2181,7 +2227,6 @@
         if (ov && Array.isArray(ov.assets?.months) && ov.assets.months.length) globalData = ov;
       };
 
-      /* 階段一：先用本機快取的設定與總覽快速畫出畫面（沒有快取就略過） */
       try {
         const fromCache = (ref) => getDocFromCache(ref).catch(() => null);
         const [pc, prc, oc] = await Promise.all([fromCache(refProfile), fromCache(refPrefs), fromCache(refOverview)]);
@@ -2193,7 +2238,6 @@
         }
       } catch (e) {}
 
-      /* 階段二：三份設定文件與共同帳本查詢同時送出，不再一個等一個 */
       const booksPromise = loadSharedBooksFor(uid);
       const fromServer = (ref) => getDoc(ref).catch(() => null);
       const [ps, prs, ovs] = await Promise.all([fromServer(refProfile), fromServer(refPrefs), fromServer(refOverview)]);
@@ -2394,36 +2438,36 @@
         const rawV = Number(salDraft.vals[it.id]) || 0;
         const v = Math.round(rawV * 100) / 100;
         return `
-        <div class="sal-compact-row sal-${it.type}" data-id="${window.esc(it.id)}">
-          <input type="text" class="sal-name-inp w-full min-w-0" maxlength="20" placeholder="項目名稱" value="${window.esc(it.name)}">
-          <select class="sal-type-sel w-full min-w-0" aria-label="項目類型">${typeOpts(it.type)}</select>
-          <input type="number" inputmode="decimal" step="any" class="sal-amt-inp w-full min-w-0" placeholder="0" value="${v === 0 ? "0" : v}">
-          <div class="flex items-center gap-1 shrink-0">
-            ${it.id === "subscription" ? `<button type="button" id="btn-ed-open-sub" class="px-2 py-1 rounded-lg text-[11px] font-bold text-cyan-400" style="background:var(--tint-accent);border:1px solid var(--tint-accent-b)">明細</button>` : ""}
-            <button type="button" class="sal-hide-btn btn-secondary px-2 py-1 rounded-lg text-[11px] font-semibold" data-id="${window.esc(it.id)}">隱藏</button>
-            ${it.builtin ? "" : `<button type="button" class="sal-del-btn btn-secondary px-1.5 py-1 rounded-lg text-[11px] font-semibold text-rose-400" data-id="${window.esc(it.id)}">×</button>`}
-          </div>
-        </div>`;
+          <div class="sal-compact-row sal-${it.type}" data-id="${window.esc(it.id)}">
+            <input type="text" class="sal-name-inp w-full min-w-0" maxlength="20" placeholder="項目名稱" value="${window.esc(it.name)}">
+            <select class="sal-type-sel w-full min-w-0" aria-label="項目類型">${typeOpts(it.type)}</select>
+            <input type="number" inputmode="decimal" step="any" class="sal-amt-inp w-full min-w-0" placeholder="0" value="${v === 0 ? "0" : v}">
+            <div class="flex items-center gap-1 shrink-0">
+              ${it.id === "subscription" ? `<button type="button" id="btn-ed-open-sub" class="px-2 py-1 rounded-lg text-[11px] font-bold text-cyan-400" style="background:var(--tint-accent);border:1px solid var(--tint-accent-b)">明細</button>` : ""}
+              <button type="button" class="sal-hide-btn btn-secondary px-2 py-1 rounded-lg text-[11px] font-semibold" data-id="${window.esc(it.id)}">隱藏</button>
+              ${it.builtin ? "" : `<button type="button" class="sal-del-btn btn-secondary px-1.5 py-1 rounded-lg text-[11px] font-semibold text-rose-400" data-id="${window.esc(it.id)}">×</button>`}
+            </div>
+          </div>`;
       }).join("") || '<div class="text-slate-400 py-2 text-center">目前沒有項目，請按下方「＋ 新增項目」。</div>';
 
       const hbox = document.getElementById("salary-hidden-box");
       if (hidden.length) {
         hbox.classList.remove("hidden");
         hbox.innerHTML = '<div class="text-slate-400 font-semibold">已隱藏的項目（不列入計算）</div>' + hidden.map(it => `
-        <div class="flex items-center justify-between gap-2 p-2 rounded-xl sal-hidden-row">
-          <span class="truncate">${window.esc(it.name)}<span class="text-slate-400 ml-1">· ${SALARY_TYPES[it.type].label}</span></span>
-          <span class="flex gap-1.5 shrink-0">
-            <button type="button" class="sal-show-btn btn-secondary px-3 py-1 rounded-lg font-semibold" data-id="${window.esc(it.id)}">顯示</button>
-            ${it.builtin ? "" : `<button type="button" class="sal-del-btn btn-secondary px-3 py-1 rounded-lg font-semibold text-rose-400" data-id="${window.esc(it.id)}">刪除</button>`}
-          </span>
-        </div>`).join("");
+          <div class="flex items-center justify-between gap-2 p-2 rounded-xl sal-hidden-row">
+            <span class="truncate">${window.esc(it.name)}<span class="text-slate-400 ml-1">· ${SALARY_TYPES[it.type].label}</span></span>
+            <span class="flex gap-1.5 shrink-0">
+              <button type="button" class="sal-show-btn btn-secondary px-3 py-1 rounded-lg font-semibold" data-id="${window.esc(it.id)}">顯示</button>
+              ${it.builtin ? "" : `<button type="button" class="sal-del-btn btn-secondary px-3 py-1 rounded-lg font-semibold text-rose-400" data-id="${window.esc(it.id)}">刪除</button>`}
+            </span>
+          </div>`).join("");
       } else {
         hbox.classList.add("hidden");
         hbox.innerHTML = "";
       }
       salaryDraftPreview();
       if (focusId) {
-        const el = document.querySelector(`#salary-edit-list .sal-edit-row[data-id="${focusId}"] .sal-name-inp`);
+        const el = document.querySelector(`#salary-edit-list .sal-compact-row[data-id="${focusId}"] .sal-name-inp`);
         if (el) { el.focus(); el.scrollIntoView({ block: "center", behavior: "smooth" }); }
       }
     }
@@ -2432,7 +2476,7 @@
       const list = document.getElementById("salary-edit-list");
       const hbox = document.getElementById("salary-hidden-box");
       const findItem = (id) => salDraft?.items.find(i => i.id === id);
-      const rowId = (el) => el.closest(".sal-edit-row")?.dataset.id;
+      const rowId = (el) => el.closest(".sal-compact-row")?.dataset.id;
 
       list.addEventListener("input", (e) => {
         if (!salDraft) return;
@@ -2534,7 +2578,7 @@
       const nowKey = now.getFullYear() * 100 + (now.getMonth() + 1);
       const keys = new Set();
       const scan = (list) => (list || []).forEach(t => {
-        const m = /^(\d{4})[-\/](\d{1,2})/.exec(String(t?.date || ""));
+        const m = /^(\d{4})[-/](\d{1,2})/.exec(String(t?.date || ""));
         if (!m) return;
         const y = parseInt(m[1], 10), mo = parseInt(m[2], 10);
         if (mo < 1 || mo > 12 || y < 1990) return;
@@ -2674,43 +2718,6 @@
       document.getElementById("btn-edit-accounts")?.click();
     });
 
-    document.getElementById("btn-add-month")?.addEventListener("click", async () => {
-      const curLabel = getCurrentRocMonthLabel();
-      const months = globalData?.assets?.months || [curLabel];
-      const last = months[months.length - 1] || curLabel;
-      const parts = last.split("/");
-      let defNext = curLabel;
-      if (parts.length === 2) {
-        const y = parseInt(parts[0], 10), m = parseInt(parts[1], 10);
-        defNext = (m === 12) ? `${y + 1}/01` : `${y}/${String(m + 1).padStart(2, "0")}`;
-      }
-      const nextName = prompt(`輸入新月份名稱（例如 ${defNext}）：`, defNext);
-      if (!nextName || !nextName.trim()) return;
-      const mName = nextName.trim();
-      let monthCreated = false;
-      if (!globalData.assets.months.includes(mName)) {
-        monthCreated = true;
-        const prevIdx = globalData.assets.months.length - 1;
-        globalData.assets.months.push(mName);
-        (globalData.assets.accounts || []).forEach(a => {
-          a.values.push(prevIdx >= 0 ? (a.values[prevIdx] || 0) : 0);
-        });
-        salaryCarryToNewMonth(prevIdx, globalData.assets.months.length - 1);
-      }
-      await saveOverviewCloud();
-      populateMonthsDropdown();
-      selectMonth.value = String(globalData.assets.months.indexOf(mName));
-      updateMonthDisplay();
-      await ensureCurrentSelectedMonthLoaded(false);
-      renderAll();
-      if (monthCreated) {
-        window.showToast("已新增月份 " + mName + "，已帶入上月薪資當範本，請調整本月金額");
-        openSalaryEditor();
-      } else {
-        window.showToast("已新增月份 " + mName);
-      }
-    });
-
     function buildAnchorDayOptionsHtml(selectedDay = 1, withPrefix = false) {
       let html = "";
       for (let d = 1; d <= 28; d++) {
@@ -2775,13 +2782,13 @@
         const period = p.period || "monthly";
         const anchor = Math.max(1, Math.min(28, parseInt(p.anchorDay || "1", 10)));
         const { start, end } = getActiveCycleBounds(p);
-        if (period === "weekly") return `每週循環（${start} ~ ${end}）`;
-        if (period === "yearly") return `每年循環（${start} ~ ${end}）`;
-        return `每月第${anchor}天循環（${start} ~ ${end}）`;
+        if (period === "weekly") return `每週循環（${start} ～ ${end}）`;
+        if (period === "yearly") return `每年循環（${start} ～ ${end}）`;
+        return `每月第${anchor}天循環（${start} ～ ${end}）`;
       }
       const s = (p.startDate || "").trim();
       const e = (p.endDate || "").trim();
-      if (s && e) return `${s} ~ ${e}`;
+      if (s && e) return `${s} ～ ${e}`;
       if (s) return `${s} 起`;
       if (e) return `至 ${e}`;
       return "單次 · 不限日期";
@@ -2853,7 +2860,7 @@
           const pBar = document.getElementById("bar-project");
           if (pMain) {
             pMain.textContent = topP
-              ? (topP.spent > topP.budget ? `${topP.name}　超支 $${Math.round(topP.spent - topP.budget).toLocaleString()}` : `${topP.name}　剩 $${Math.round(topP.budget - topP.spent).toLocaleString()}`)
+              ? (topP.spent > topP.budget ? `${topP.name} 超支 $${Math.round(topP.spent - topP.budget).toLocaleString()}` : `${topP.name} 剩 $${Math.round(topP.budget - topP.spent).toLocaleString()}`)
               : "尚未設定預算金額";
           }
           if (pBar) {
@@ -2910,7 +2917,7 @@
       }
 
       renderCustomFunds();
-    renderLoansList();
+      renderLoansList();
 
       if (window.lucide) lucide.createIcons();
       notifyRender();
@@ -2940,20 +2947,46 @@
 
     function renderManageModal() {
       const mSel = document.getElementById("manage-main-cat-select");
+      const prevMain = mSel.value;
       const mains = Object.keys(categories);
       mSel.innerHTML = mains.map(m => `<option value="${window.esc(m)}">${window.esc(m)}</option>`).join("");
+      if (prevMain && mains.includes(prevMain)) mSel.value = prevMain;
+
       const renderSubs = () => {
         const chips = document.getElementById("sub-cat-chips");
         const subs = categories[mSel.value] || [];
-        chips.innerHTML = subs.map(s => `<span class="px-2 py-1 rounded-lg bg-slate-800 flex items-center gap-1">${window.esc(s)} <button data-sub="${window.esc(s)}" class="del-sub text-rose-400 font-bold">×</button></span>`).join("");
-        chips.querySelectorAll(".del-sub").forEach(btn => {
-          btn.addEventListener("click", async () => {
-            categories[mSel.value] = categories[mSel.value].filter(x => x !== btn.dataset.sub);
-            await savePreferences(); renderSubs();
+        if (!subs.includes(selectedSubCatInManage)) {
+          selectedSubCatInManage = subs[0] || "";
+        }
+        chips.innerHTML = subs.map(s => {
+          const active = s === selectedSubCatInManage;
+          return `<span class="px-2 py-1 rounded-lg flex items-center gap-1 cursor-pointer ${active ? "btn-primary font-bold" : "bg-slate-800"}" data-pick-sub="${window.esc(s)}"><span>${window.esc(s)}</span><button type="button" data-sub="${window.esc(s)}" class="del-sub text-rose-400 font-bold">×</button></span>`;
+        }).join("");
+        chips.querySelectorAll("[data-pick-sub]").forEach(el => {
+          el.addEventListener("click", (ev) => {
+            if (ev.target.closest(".del-sub")) return;
+            selectedSubCatInManage = el.dataset.pickSub || "";
+            renderSubs();
+            window.__catIconUI?.refresh?.(mSel.value, selectedSubCatInManage);
           });
         });
+        chips.querySelectorAll(".del-sub").forEach(btn => {
+          btn.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
+            categories[mSel.value] = categories[mSel.value].filter(x => x !== btn.dataset.sub);
+            if (selectedSubCatInManage === btn.dataset.sub) selectedSubCatInManage = (categories[mSel.value]?.[0]) || "";
+            await savePreferences();
+            renderSubs();
+            window.__catIconUI?.refresh?.(mSel.value, selectedSubCatInManage);
+          });
+        });
+        window.__catIconUI?.refresh?.(mSel.value, selectedSubCatInManage);
       };
-      mSel.onchange = renderSubs; renderSubs();
+      mSel.onchange = () => {
+        selectedSubCatInManage = (categories[mSel.value]?.[0]) || "";
+        renderSubs();
+      };
+      renderSubs();
 
       const pList = document.getElementById("manage-project-list");
       pList.innerHTML = projects.map((p, idx) => {
@@ -2961,46 +2994,46 @@
         const period = p.period || "monthly";
         const anchor = Math.max(1, Math.min(28, parseInt(p.anchorDay || "1", 10)));
         return `
-        <div class="p-2.5 rounded-xl bg-slate-900/40 border space-y-2 min-w-0">
-          <div class="flex justify-between items-start gap-2">
-            <div class="min-w-0">
-              <div class="font-bold text-sm">${window.esc(p.name)} <span class="text-cyan-400">· 預算 $${Number(p.budget || 0).toLocaleString()}</span></div>
-              <div class="text-[11px] text-slate-400 mt-0.5">${window.esc(formatProjectScheduleLabel(p))}</div>
-            </div>
-            <button data-pidx="${idx}" class="del-proj text-rose-400 font-bold shrink-0 px-1.5 py-0.5">刪除</button>
-          </div>
-          <div class="grid grid-cols-2 gap-1.5 min-w-0">
-            <select data-pidx="${idx}" data-pf="cycleType" class="proj-edit-ctrl w-full min-w-0 p-1.5 text-xs">
-              <option value="recurring" ${isRec ? "selected" : ""}>重複循環</option>
-              <option value="range" ${!isRec ? "selected" : ""}>單次區間 / 不限</option>
-            </select>
-            ${isRec ? `
-              <select data-pidx="${idx}" data-pf="period" class="proj-edit-ctrl w-full min-w-0 p-1.5 text-xs">
-                <option value="monthly" ${period === "monthly" ? "selected" : ""}>每月循環</option>
-                <option value="weekly" ${period === "weekly" ? "selected" : ""}>每週循環</option>
-                <option value="yearly" ${period === "yearly" ? "selected" : ""}>每年循環</option>
-              </select>
-            ` : `<div></div>`}
-          </div>
-          ${isRec ? (period === "monthly" ? `
-            <div>
-              <select data-pidx="${idx}" data-pf="anchorDay" class="proj-edit-ctrl w-full min-w-0 p-1.5 text-xs">
-                ${buildAnchorDayOptionsHtml(anchor, true)}
-              </select>
-            </div>
-          ` : "") : `
-            <div class="grid grid-cols-2 gap-2 min-w-0">
-              <div class="proj-date-cell">
-                <span class="text-[10px] text-slate-400 block mb-0.5">開始日期</span>
-                <input type="date" data-pidx="${idx}" data-pf="startDate" value="${window.esc(p.startDate || "")}" class="proj-edit-ctrl">
+          <div class="p-2.5 rounded-xl bg-slate-900/40 border space-y-2 min-w-0">
+            <div class="flex justify-between items-start gap-2">
+              <div class="min-w-0">
+                <div class="font-bold text-sm">${window.esc(p.name)} <span class="text-cyan-400">· 預算 $${Number(p.budget || 0).toLocaleString()}</span></div>
+                <div class="text-[11px] text-slate-400 mt-0.5">${window.esc(formatProjectScheduleLabel(p))}</div>
               </div>
-              <div class="proj-date-cell">
-                <span class="text-[10px] text-slate-400 block mb-0.5">結束日期</span>
-                <input type="date" data-pidx="${idx}" data-pf="endDate" value="${window.esc(p.endDate || "")}" class="proj-edit-ctrl">
-              </div>
+              <button data-pidx="${idx}" class="del-proj text-rose-400 font-bold shrink-0 px-1.5 py-0.5">刪除</button>
             </div>
-          `}
-        </div>`;
+            <div class="grid grid-cols-2 gap-1.5 min-w-0">
+              <select data-pidx="${idx}" data-pf="cycleType" class="proj-edit-ctrl w-full min-w-0 p-1.5 text-xs">
+                <option value="recurring" ${isRec ? "selected" : ""}>重複循環</option>
+                <option value="range" ${!isRec ? "selected" : ""}>單次區間 / 不限</option>
+              </select>
+              ${isRec ? `
+                <select data-pidx="${idx}" data-pf="period" class="proj-edit-ctrl w-full min-w-0 p-1.5 text-xs">
+                  <option value="monthly" ${period === "monthly" ? "selected" : ""}>每月循環</option>
+                  <option value="weekly" ${period === "weekly" ? "selected" : ""}>每週循環</option>
+                  <option value="yearly" ${period === "yearly" ? "selected" : ""}>每年循環</option>
+                </select>
+              ` : `<div></div>`}
+            </div>
+            ${isRec ? (period === "monthly" ? `
+              <div>
+                <select data-pidx="${idx}" data-pf="anchorDay" class="proj-edit-ctrl w-full min-w-0 p-1.5 text-xs">
+                  ${buildAnchorDayOptionsHtml(anchor, true)}
+                </select>
+              </div>
+            ` : "") : `
+              <div class="grid grid-cols-2 gap-2 min-w-0">
+                <div class="proj-date-cell">
+                  <span class="text-[10px] text-slate-400 block mb-0.5">開始日期</span>
+                  <input type="date" data-pidx="${idx}" data-pf="startDate" value="${window.esc(p.startDate || "")}" class="proj-edit-ctrl">
+                </div>
+                <div class="proj-date-cell">
+                  <span class="text-[10px] text-slate-400 block mb-0.5">結束日期</span>
+                  <input type="date" data-pidx="${idx}" data-pf="endDate" value="${window.esc(p.endDate || "")}" class="proj-edit-ctrl">
+                </div>
+              </div>
+            `}
+          </div>`;
       }).join("") || `<div class="text-slate-400">尚無專案</div>`;
 
       pList.querySelectorAll(".proj-edit-ctrl").forEach(ctrl => {
@@ -3033,6 +3066,10 @@
         return `<div class="flex items-center justify-between gap-2 py-0.5"><div class="min-w-0 truncate">• <b>${window.esc(b.title)}</b>（受邀信箱：${window.esc((b.invitedEmails || []).join(", ") || "無")}）</div><button type="button" data-bid="${window.esc(b.id)}" class="del-shared-book shrink-0 text-rose-400 font-bold px-2 py-1">${mine ? "刪除" : "退出"}</button></div>`;
       }).join("") || `<div>尚未建立共同帳本</div>`;
 
+      const geminiInp = document.getElementById("cfg-gemini-api-key");
+      if (geminiInp) {
+        try { geminiInp.value = localStorage.getItem(GEMINI_KEY_STORAGE) || ""; } catch (e) {}
+      }
       document.getElementById("cfg-gas-url").value = userProfile.gasUrl || "";
       document.getElementById("cfg-shortcut-token").value = userProfile.shortcutToken || "";
       document.getElementById("cfg-uid-display").textContent = `UID: ${currentUser?.uid || ""}`;
@@ -3043,7 +3080,14 @@
       if (!name) return;
       if (!categories[name]) categories[name] = ["一般"];
       document.getElementById("new-main-cat").value = "";
-      await savePreferences(); renderManageModal(); window.showToast("已新增主類別");
+      await savePreferences();
+      renderManageModal();
+      document.getElementById("manage-main-cat-select").value = name;
+      selectedSubCatInManage = (categories[name]?.[0]) || "";
+      renderManageModal();
+      window.__catIconUI?.refresh?.(name, selectedSubCatInManage);
+      notifyRender();
+      window.showToast(`已新增主類別「${name}」`);
     });
     document.getElementById("btn-add-sub-cat").addEventListener("click", async () => {
       const main = document.getElementById("manage-main-cat-select").value;
@@ -3051,13 +3095,21 @@
       if (!main || !sub) return;
       if (!categories[main]) categories[main] = [];
       if (!categories[main].includes(sub)) categories[main].push(sub);
+      selectedSubCatInManage = sub;
       document.getElementById("new-sub-cat").value = "";
-      await savePreferences(); renderManageModal(); window.showToast("已新增子類別");
+      await savePreferences();
+      renderManageModal();
+      notifyRender();
+      window.showToast(`已新增子類別「${sub}」`);
     });
     document.getElementById("btn-del-main-cat").addEventListener("click", async () => {
       const main = document.getElementById("manage-main-cat-select").value;
       if (!main || !confirm(`確定刪除主類別「${main}」？`)) return;
-      delete categories[main]; await savePreferences(); renderManageModal();
+      delete categories[main];
+      selectedSubCatInManage = "";
+      await savePreferences();
+      renderManageModal();
+      notifyRender();
     });
     document.getElementById("btn-add-project").addEventListener("click", async () => {
       const name = document.getElementById("new-project-name").value.trim();
@@ -3147,13 +3199,18 @@
       document.getElementById("cfg-shortcut-token").value = generateSecureToken();
     });
     document.getElementById("btn-save-profile-cfg").addEventListener("click", async () => {
+      const gKey = (document.getElementById("cfg-gemini-api-key")?.value || "").trim();
+      try {
+        if (gKey) localStorage.setItem(GEMINI_KEY_STORAGE, gKey);
+        else localStorage.removeItem(GEMINI_KEY_STORAGE);
+      } catch (e) {}
       userProfile.gasUrl = document.getElementById("cfg-gas-url").value.trim();
       userProfile.shortcutToken = document.getElementById("cfg-shortcut-token").value.trim();
       await setDoc(doc(db, "users", currentUser.uid, "profile", "info"), {
         email: currentUser.email, gasUrl: userProfile.gasUrl, shortcutToken: userProfile.shortcutToken, updatedAt: new Date().toISOString()
       }, { merge: true });
       syncGasVisibilityUI();
-      renderManageModal(); window.showToast("已儲存設定");
+      renderManageModal(); window.showToast("已儲存設定（Gemini API Key 僅存於本機）");
     });
 
     document.getElementById("btn-sync-sheet").addEventListener("click", async () => {
@@ -3352,8 +3409,8 @@
         const hCost = accHoldings.reduce((s, p) => s + (Number(p.cost) || 0), 0);
         const secHintHtml = isSec
           ? (accHoldings.length
-              ? `<div class="text-[10px] text-cyan-400 mt-0.5">已連動持股（${accHoldings.length} 檔）：現值 $${Math.round(hMkt).toLocaleString()} · 成本 $${Math.round(hCost).toLocaleString()}</div>`
-              : `<div class="text-[10px] text-amber-400 mt-0.5">建議由「持股管理」維護以自動連動現值與成本</div>`)
+            ? `<div class="text-[10px] text-cyan-400 mt-0.5">已連動持股（${accHoldings.length} 檔）：現值 $${Math.round(hMkt).toLocaleString()} · 成本 $${Math.round(hCost).toLocaleString()}</div>`
+            : `<div class="text-[10px] text-amber-400 mt-0.5">建議由「持股管理」維護以自動連動現值與成本</div>`)
           : "";
         box.innerHTML += `
           <div class="py-1 ${isSec ? "px-2 rounded-xl border border-amber-500/30 bg-amber-500/5" : ""}">
@@ -3493,7 +3550,6 @@
       const raw = String(rawInput || "").trim().toUpperCase();
       if (!raw) return "";
       if (raw.includes(".")) return raw;
-      // 台股為數字開頭（如 2330、0050、00878、00679B）；純英文字母則為美股（如 AAPL、NVDA、QQQ、TSM）
       if (/^\d/.test(raw)) {
         return (/[A-Z]$/.test(raw) && raw.startsWith("00")) ? raw + ".TWO" : raw + ".TW";
       }
@@ -3660,7 +3716,7 @@
           const s = Number(stk.shares) || 0, c = Number(stk.cost) || 0, p = Number(stk.price) || 0;
           const mkt = Math.round(p * s);
           const pnl = Math.round(p * s - c);
-          const spans = card.querySelectorAll(".flex.justify-between.text-\[11px\] span");
+          const spans = card.querySelectorAll(".flex.justify-between.text-\\[11px\\] span");
           if (spans[0]) spans[0].textContent = `市值：${curSym}${mkt.toLocaleString()}`;
           if (spans[1]) {
             spans[1].textContent = `損益：${pnl >= 0 ? "+" : ""}${curSym}${pnl.toLocaleString()}`;
@@ -3693,8 +3749,7 @@
         const idx = parseInt(btn.dataset.midx, 10);
         const stk = list[idx];
         if (!stk) return;
-        const addSharesRaw = prompt(`【${stk.name || stk.ticker}】分批買進加碼
-請輸入本次新增買進股數：`, "");
+        const addSharesRaw = prompt(`【${stk.name || stk.ticker}】分批買進加碼\n請輸入本次新增買進股數：`, "");
         if (addSharesRaw === null) return;
         const addShares = parseFloat(addSharesRaw);
         if (isNaN(addShares) || addShares <= 0) return window.showToast("請輸入大於 0 的股數", true);
@@ -3750,13 +3805,11 @@
       if (!portfolioByMonth[monthStr]) portfolioByMonth[monthStr] = [];
       const list = portfolioByMonth[monthStr];
 
-      // 檢查同帳戶是否已有相同代號（含 .TW / .TWO 變體）
       const baseCode = ticker.replace(/\.(TW|TWO)$/, "");
       const existing = list.find(x => x.account === acc && x.ticker.replace(/\.(TW|TWO)$/, "") === baseCode);
       if (existing) {
         document.getElementById("new-stock-ticker").value = "";
-        const addSharesRaw = prompt(`「${existing.name || existing.ticker}」已在 ${acc} 清單中！
-要併入分批買進嗎？請輸入本次新增股數（取消則不變動）：`, "");
+        const addSharesRaw = prompt(`「${existing.name || existing.ticker}」已在 ${acc} 清單中！\n要併入分批買進嗎？請輸入本次新增股數（取消則不變動）：`, "");
         if (addSharesRaw === null) return;
         const addShares = parseFloat(addSharesRaw);
         if (isNaN(addShares) || addShares <= 0) return window.showToast("請輸入大於 0 的股數", true);
@@ -3817,7 +3870,6 @@
       document.getElementById("stock-modal").classList.add("hidden");
       renderAll(); window.showToast("已寫入當月證券現值與成本");
     });
-
 
     let loanTierDraft = [];
 
@@ -3891,7 +3943,6 @@
 
     function renderHomeCards() {
       const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-      /* 週期事件：訂閱 */
       const subs = Array.isArray(subscriptions) ? subscriptions : [];
       setTxt("home-sub-count", `(${subs.length})`);
       if (!subs.length) {
@@ -3912,9 +3963,8 @@
           const diff = Math.round((d - today0) / 86400000);
           if (!best || diff < best.diff) best = { name: x.name, diff };
         });
-        setTxt("home-sub-note", best ? `${best.name}　${best.diff === 0 ? "今天" : best.diff + " 天後"}` : "個人分攤合計");
+        setTxt("home-sub-note", best ? `${best.name} ${best.diff === 0 ? "今天" : best.diff + " 天後"}` : "個人分攤合計");
       }
-      /* 分期事件：貸款 */
       const lns = Array.isArray(loans) ? loans : [];
       setTxt("home-loan-count", `(${lns.length})`);
       const lb = document.getElementById("home-loan-bar");
@@ -4199,7 +4249,7 @@
     (function () {
       var btn = document.getElementById("btn-theme"); if (!btn) return;
       var KEY = "themeMode", order = ["auto", "light", "dark", "time"],
-          labels = { auto: "外觀：跟隨系統", light: "外觀：日間模式", dark: "外觀：夜間模式", time: "外觀：依時間（06–18 日間）" };
+        labels = { auto: "外觀：跟隨系統", light: "外觀：日間模式", dark: "外觀：夜間模式", time: "外觀：依時間（06–18 日間）" };
       function mode() { try { var v = localStorage.getItem(KEY) || "auto"; return labels[v] ? v : "auto"; } catch (e) { return "auto"; } }
       function render() {
         var spans = btn.querySelectorAll("span");
@@ -4216,6 +4266,29 @@
     })();
   </script>
 
+  <!-- 未設定 Gemini API Key 說明與快速填入彈窗 -->
+  <div id="cat-ai-key-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[65] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-sheet w-full max-w-md p-5 space-y-3 text-xs">
+      <div class="flex justify-between items-center border-b pb-2.5">
+        <h3 class="text-base font-bold text-cyan-400">設定個人 Gemini API Key</h3>
+        <button type="button" id="cat-ai-key-close" aria-label="關閉視窗" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div class="p-3 rounded-xl bg-slate-800/40 border space-y-1.5 text-slate-300 leading-relaxed">
+        <div class="font-bold text-slate-100">如何取得與填寫？</div>
+        <p>1. <b>去哪裡申請</b>：前往 <b>Google AI Studio</b>（<span class="font-mono text-cyan-400">aistudio.google.com</span>）登入您的 Google 帳號，建立一組 Gemini API Key。</p>
+        <p>2. <b>在哪裡填寫</b>：可直接在下方貼上儲存；之後也可至「<b>更多 → 分類・專案・共同帳本・設定 → 進階整合</b>」隨時修改。</p>
+        <p>3. <b>額度與隱私</b>：Key 只保存在這台裝置的瀏覽器本機，不會寫死在公開原始碼中，且僅在您點擊「AI 生成」時才會消耗您自己的額度。</p>
+      </div>
+      <div>
+        <span class="text-slate-400 block mb-1">Gemini API Key（僅存本機）</span>
+        <input type="password" id="inp-cat-ai-key" autocomplete="off" class="w-full p-2.5 font-mono" placeholder="貼上 AIza... 開頭的 API Key">
+      </div>
+      <div class="flex gap-2 pt-1">
+        <button type="button" id="btn-save-cat-ai-key" class="flex-1 py-2.5 rounded-xl btn-primary font-bold">儲存並開始生成</button>
+        <button type="button" id="btn-cancel-cat-ai-key" class="px-4 py-2.5 rounded-xl btn-secondary font-bold">稍後再說</button>
+      </div>
+    </div>
+  </div>
 
   <!-- 訂閱項目與分攤收款管理彈窗 -->
   <div id="sub-manager-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -4386,7 +4459,6 @@
         new MutationObserver(function () { if (!ov.classList.contains('hidden')) reset(); })
           .observe(ov, { attributes: true, attributeFilter: ['class'] });
       }
-      /* ---- 背景鎖定：任一彈窗開啟時，後面的頁面不會跟著滑動 ---- */
       var root = document.documentElement;
       function anyOpen() { return !!document.querySelector('[role="dialog"]:not(.hidden)'); }
       function syncLock() { root.classList.toggle('modal-lock', anyOpen()); }
@@ -4407,7 +4479,6 @@
         e.preventDefault();
       }, { passive: false });
 
-      /* ---- 點空白處關閉（記帳視窗與教學不適用；有輸入內容時不關，避免誤觸遺失） ---- */
       var NO_BACKDROP_CLOSE = { 'qe-modal': 1, 'onboarding-modal': 1 };
       function hasTyped(card) {
         var fields = card.querySelectorAll('input:not([type=hidden]):not([type=file]):not([type=checkbox]):not([type=radio]):not([type=range]),textarea');
@@ -4498,7 +4569,7 @@
         return openAvatarDb().then(function (db) {
           return new Promise(function (resolve, reject) {
             var tx = db.transaction(AVATAR_STORE, "readwrite");
-            tx.objectStore(AVATAR_STORE).delete(AVATAR_KEY);
+            var r = tx.objectStore(AVATAR_STORE).delete(AVATAR_KEY);
             tx.oncomplete = function () { resolve(); };
             tx.onerror = tx.onabort = function () { reject(tx.error); };
           });
@@ -4598,7 +4669,7 @@
     })();
   </script>
 
-    <script>
+  <script>
     /* ---- 數值輸入框：預設為 0 時點擊自動清空方便直接輸入，留空離開自動補回 0 ---- */
     (function () {
       document.addEventListener("focusin", function (e) {
@@ -4623,7 +4694,7 @@
     })();
   </script>
   <script type="module" src="./stage3-addons.js?v=26"></script>
-  <script type="module" src="./quick-entry.js?v=24"></script>
+  <script type="module" src="./quick-entry.js?v=25"></script>
   <script type="module" src="./features.js?v=5"></script>
 </body>
 </html>

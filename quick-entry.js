@@ -45,6 +45,396 @@ const PhotoDB = (() => {
 })();
 window.__PhotoDB = PhotoDB;
 
+// ===== 自訂類別圓形圖示庫（主類 / 子類皆支援，只存在本機 IndexedDB） =====
+const CatIconDB = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    if (!window.indexedDB) return rej(new Error("IndexedDB unavailable"));
+    const r = indexedDB.open("financeCatIconsV1", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("icons");
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const run = async (mode, fn) => {
+    const database = await open();
+    return new Promise((res, rej) => {
+      const t = database.transaction("icons", mode);
+      const req = fn(t.objectStore("icons"));
+      t.oncomplete = () => res(req ? req.result : undefined);
+      t.onerror = t.onabort = () => rej(t.error);
+    });
+  };
+  return {
+    put: (k, blob) => run("readwrite", st => st.put(blob, k)),
+    get: (k) => run("readonly", st => st.get(k)),
+    del: (k) => run("readwrite", st => st.delete(k))
+  };
+})();
+
+const GEMINI_KEY_STORAGE = "financeGeminiApiKeyV1";
+const catIconUrlCache = new Map();
+const catIconMetaCache = new Map(); // "custom" | "ai" | null
+let pendingAiAction = null;
+
+function makeMainIconKey(mainCat) {
+  return `main::${String(mainCat || "").trim()}`;
+}
+function makeSubIconKey(mainCat, subCat) {
+  return `sub::${String(mainCat || "").trim()}::${String(subCat || "").trim()}`;
+}
+
+function revokeCatIconUrl(key) {
+  const u = catIconUrlCache.get(key);
+  if (u) {
+    try { URL.revokeObjectURL(u); } catch (e) {}
+    catIconUrlCache.delete(key);
+  }
+}
+
+async function setCategoryIconBlob(key, blob, source = "custom") {
+  await CatIconDB.put(key, blob);
+  revokeCatIconUrl(key);
+  const url = URL.createObjectURL(blob);
+  catIconUrlCache.set(key, url);
+  catIconMetaCache.set(key, source);
+  window.__catIconUI?.refreshCurrent?.();
+  renderCategoryChips();
+  window.__FINANCE_APP__?.refreshView?.();
+}
+
+async function clearCategoryIcon(key) {
+  await CatIconDB.del(key);
+  revokeCatIconUrl(key);
+  catIconMetaCache.set(key, null);
+  window.__catIconUI?.refreshCurrent?.();
+  renderCategoryChips();
+  window.__FINANCE_APP__?.refreshView?.();
+}
+
+async function hydrateCategoryIconEl(el, key, mainCat, subCat) {
+  if (!el || !key) return;
+  if (catIconUrlCache.has(key)) {
+    const url = catIconUrlCache.get(key);
+    if (url) {
+      el.innerHTML = `<img src="${url}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block">`;
+      el.style.background = "transparent";
+    }
+    return;
+  }
+  try {
+    const blob = await CatIconDB.get(key);
+    if (blob) {
+      const url = URL.createObjectURL(blob);
+      catIconUrlCache.set(key, url);
+      catIconMetaCache.set(key, "custom");
+      if (el.isConnected) {
+        el.innerHTML = `<img src="${url}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block">`;
+        el.style.background = "transparent";
+      }
+      return;
+    }
+  } catch (e) {}
+  catIconUrlCache.set(key, "");
+  catIconMetaCache.set(key, null);
+  const detected = detectCategoryVisual(mainCat, subCat);
+  if (el.isConnected && detected.glyph) {
+    el.textContent = detected.glyph;
+  }
+}
+
+// ===== 關鍵字自動判別（顏色、圓標字元/符號、AI 生成主體描述） =====
+const KEYWORD_RULES = [
+  { kw: ["餐", "食", "飲", "早", "午", "晚", "咖", "茶", "飲", "點心", "聚餐", "宵夜", "鍋", "燒肉", "麵", "飯", "超商", "超市"], color: "#c98663", glyph: "餐", subject: "coffee cup and warm meal" },
+  { kw: ["交", "捷", "鐵", "車", "機", "油", "停", "uber", "計程車", "公車", "高鐵", "台鐵", "航", "船", "票"], color: "#6694ad", glyph: "行", subject: "simple transit train front" },
+  { kw: ["購", "衣", "服", "飾", "網購", "日用", "商", "買", "包", "鞋", "妝"], color: "#be7a96", glyph: "購", subject: "simple tote shopping bag" },
+  { kw: ["娛", "影", "電影", "遊", "戲", "訂閱", "旅", "玩", "唱", "k", "票券", "音樂"], color: "#8e7eb3", glyph: "樂", subject: "playful star and ticket" },
+  { kw: ["個", "髮", "理髮", "美容", "治裝", "交際", "禮", "保養", " spa"], color: "#5e9c96", glyph: "我", subject: "minimalist mirror and comb" },
+  { kw: ["醫", "藥", "診", "牙", "保健", "健檢", "醫院", "維他命"], color: "#c96f6b", glyph: "醫", subject: "simple medical cross" },
+  { kw: ["家", "居", "房", "租", "貸", "水電", "瓦斯", "網", "電信", "修", "電器", "家具"], color: "#7983b5", glyph: "居", subject: "simple cozy house" },
+  { kw: ["家庭", "孝親", "家人", "長輩", "小孩", "育兒", "爸", "媽"], color: "#c4965a", glyph: "家", subject: "warm heart and home roof" },
+  { kw: ["生", "活", "雜", "物業", "清潔", "洗衣"], color: "#639e85", glyph: "活", subject: "simple leaf sprout" },
+  { kw: ["學", "書", "課", "考", "工具", "文具", "培訓", "講座"], color: "#678bb8", glyph: "學", subject: "open book" },
+  { kw: ["寵", "貓", "狗", "嚕哪", "飼料", "罐頭", "貓砂", "獸醫"], color: "#c77988", glyph: "寵", subject: "cute simple cat face" },
+  { kw: ["薪", "工資", "獎金", "投資", "股", "息", "利", "轉帳", "退款", "收", "其他"], color: "#7c8899", glyph: "帳", subject: "simple coin and wallet" }
+];
+
+function detectCategoryVisual(mainCat = "", subCat = "") {
+  const target = `${subCat || ""} ${mainCat || ""}`.toLowerCase();
+  const baseColor = catColor(mainCat || subCat);
+  for (const rule of KEYWORD_RULES) {
+    if (rule.kw.some(k => target.includes(k.toLowerCase()))) {
+      return {
+        color: rule.color,
+        glyph: rule.glyph,
+        subject: rule.subject,
+        matched: true
+      };
+    }
+  }
+  const ch = Array.from((subCat || mainCat || "帳").trim())[0] || "帳";
+  return {
+    color: baseColor,
+    glyph: ch,
+    subject: `minimalist symbol for ${subCat || mainCat || "finance"}`,
+    matched: false
+  };
+}
+
+function getStoredGeminiApiKey() {
+  try { return (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim(); } catch (e) { return ""; }
+}
+
+function saveStoredGeminiApiKey(key) {
+  try {
+    if (key) localStorage.setItem(GEMINI_KEY_STORAGE, key.trim());
+    else localStorage.removeItem(GEMINI_KEY_STORAGE);
+  } catch (e) {}
+  const cfgInp = document.getElementById("cfg-gemini-api-key");
+  if (cfgInp) cfgInp.value = key.trim();
+}
+
+function openCatAiKeyModal(actionFn) {
+  pendingAiAction = actionFn;
+  const inp = document.getElementById("inp-cat-ai-key");
+  if (inp) inp.value = getStoredGeminiApiKey();
+  document.getElementById("cat-ai-key-modal")?.classList.remove("hidden");
+  if (window.lucide) window.lucide.createIcons();
+  setTimeout(() => inp?.focus(), 60);
+}
+
+async function generateMorandiCircleIconWithGemini(labelName, mainCat = "", subCat = "") {
+  const apiKey = getStoredGeminiApiKey();
+  if (!apiKey) {
+    throw new Error("NO_API_KEY");
+  }
+  const vis = detectCategoryVisual(mainCat || labelName, subCat);
+  const prompt = [
+    `Create a full-bleed circular UI category icon filling almost the entire 1:1 canvas edge-to-edge with minimal margin or whitespace.`,
+    `Background is a solid soft low-saturation Morandi pastel circle (${vis.color}).`,
+    `Center motif is a very clean, simple, bold monoline icon representing "${labelName}" (${vis.subject}).`,
+    `Keep lines ultra-clean and uncluttered, no text, no numbers, no outer square border, no drop shadow.`
+  ].join(" ");
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { responseModalities: ["IMAGE", "TEXT"] }
+    })
+  });
+  if (!res.ok) {
+    const errTxt = await res.text().catch(() => "");
+    throw new Error(`Gemini API 呼叫失敗（${res.status}）${errTxt ? "：" + errTxt.slice(0, 120) : ""}`);
+  }
+  const json = await res.json();
+  const parts = json?.candidates?.[0]?.content?.parts || [];
+  const imgPart = parts.find(p => p.inlineData && p.inlineData.data);
+  if (!imgPart) {
+    throw new Error("Gemini 未回傳圖片資料，請稍後再試");
+  }
+  const mime = imgPart.inlineData.mimeType || "image/png";
+  const binStr = atob(imgPart.inlineData.data);
+  const len = binStr.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) bytes[i] = binStr.charCodeAt(i);
+  const rawBlob = new Blob([bytes], { type: mime });
+  return await compressImage(rawBlob, 256, 0.85);
+}
+
+function bindCategoryIconManagerUI() {
+  const keyModal = document.getElementById("cat-ai-key-modal");
+  const closeKeyModal = () => {
+    keyModal?.classList.add("hidden");
+    pendingAiAction = null;
+  };
+  document.getElementById("cat-ai-key-close")?.addEventListener("click", closeKeyModal);
+  document.getElementById("btn-cancel-cat-ai-key")?.addEventListener("click", closeKeyModal);
+  document.getElementById("btn-save-cat-ai-key")?.addEventListener("click", async () => {
+    const k = (document.getElementById("inp-cat-ai-key")?.value || "").trim();
+    if (!k) {
+      return window.showToast("請先貼上 Gemini API Key", true);
+    }
+    saveStoredGeminiApiKey(k);
+    const fn = pendingAiAction;
+    closeKeyModal();
+    window.showToast("已儲存本機 Gemini API Key");
+    if (typeof fn === "function") await fn();
+  });
+
+  const refreshIconPreview = async (mainCat, subCat) => {
+    const mSel = document.getElementById("manage-main-cat-select");
+    const mName = mainCat || mSel?.value || "";
+    const sName = subCat !== undefined ? subCat : (window.__FINANCE_APP__?.getState?.()?.categories?.[mName]?.[0] || "");
+
+    const mPrev = document.getElementById("main-cat-icon-preview");
+    const mTitle = document.getElementById("main-cat-icon-title");
+    const mStat = document.getElementById("main-cat-icon-status");
+    if (mPrev && mTitle && mStat) {
+      if (!mName) {
+        mTitle.textContent = "主類別圖示";
+        mStat.textContent = "尚未選擇主類別";
+        mPrev.style.background = "#7c8899";
+        mPrev.textContent = "?";
+      } else {
+        const mKey = makeMainIconKey(mName);
+        const mVis = detectCategoryVisual(mName, "");
+        mTitle.textContent = `主類「${mName}」圖示`;
+        let blob = null;
+        try { blob = await CatIconDB.get(mKey); } catch (e) {}
+        if (blob) {
+          revokeCatIconUrl(mKey);
+          const u = URL.createObjectURL(blob);
+          catIconUrlCache.set(mKey, u);
+          mPrev.style.background = "transparent";
+          mPrev.innerHTML = `<img src="${u}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block">`;
+          mStat.textContent = "使用本機自訂圓形圖片";
+        } else {
+          catIconUrlCache.set(mKey, "");
+          mPrev.style.background = mVis.color;
+          mPrev.textContent = mVis.glyph;
+          mStat.textContent = mVis.matched ? `自動判別（${mVis.glyph}）· 可上傳或 AI 生成` : `預設首字圓標（${mVis.glyph}）· 可上傳或 AI 生成`;
+        }
+      }
+    }
+
+    const sPrev = document.getElementById("sub-cat-icon-preview");
+    const sTitle = document.getElementById("sub-cat-icon-title");
+    const sStat = document.getElementById("sub-cat-icon-status");
+    if (sPrev && sTitle && sStat) {
+      if (!mName || !sName) {
+        sTitle.textContent = "子類別圖示";
+        sStat.textContent = "目前無子類別";
+        sPrev.style.background = "#7c8899";
+        sPrev.textContent = "-";
+      } else {
+        const sKey = makeSubIconKey(mName, sName);
+        const sVis = detectCategoryVisual(mName, sName);
+        sTitle.textContent = `子類「${sName}」圖示`;
+        let blob = null;
+        try { blob = await CatIconDB.get(sKey); } catch (e) {}
+        if (blob) {
+          revokeCatIconUrl(sKey);
+          const u = URL.createObjectURL(blob);
+          catIconUrlCache.set(sKey, u);
+          sPrev.style.background = "transparent";
+          sPrev.innerHTML = `<img src="${u}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block">`;
+          sStat.textContent = "使用本機自訂圓形圖片";
+        } else {
+          catIconUrlCache.set(sKey, "");
+          sPrev.style.background = sVis.color;
+          sPrev.textContent = sVis.glyph;
+          sStat.textContent = sVis.matched ? `自動判別（${sVis.glyph}）· 可上傳或 AI 生成` : `預設首字圓標（${sVis.glyph}）· 可上傳或 AI 生成`;
+        }
+      }
+    }
+  };
+
+  window.__catIconUI = {
+    refresh: refreshIconPreview,
+    refreshCurrent: () => {
+      const mName = document.getElementById("manage-main-cat-select")?.value || "";
+      const activeChip = document.querySelector("#sub-cat-chips [data-pick-sub].btn-primary");
+      const sName = activeChip?.dataset?.pickSub || "";
+      refreshIconPreview(mName, sName);
+    }
+  };
+
+  document.getElementById("main-cat-icon-file")?.addEventListener("change", async (e) => {
+    const f = e.target.files?.[0];
+    const mName = document.getElementById("manage-main-cat-select")?.value || "";
+    e.target.value = "";
+    if (!f || !mName) return;
+    try {
+      const compressed = await compressImage(f, 256, 0.85);
+      await setCategoryIconBlob(makeMainIconKey(mName), compressed, "custom");
+      window.showToast(`已更新主類「${mName}」本機圖示`);
+    } catch (err) {
+      window.showToast("圖片處理失敗，請換一張再試", true);
+    }
+  });
+
+  document.getElementById("sub-cat-icon-file")?.addEventListener("change", async (e) => {
+    const f = e.target.files?.[0];
+    const mName = document.getElementById("manage-main-cat-select")?.value || "";
+    const activeChip = document.querySelector("#sub-cat-chips [data-pick-sub].btn-primary");
+    const sName = activeChip?.dataset?.pickSub || "";
+    e.target.value = "";
+    if (!f || !mName || !sName) return window.showToast("請先選擇子類別", true);
+    try {
+      const compressed = await compressImage(f, 256, 0.85);
+      await setCategoryIconBlob(makeSubIconKey(mName, sName), compressed, "custom");
+      window.showToast(`已更新子類「${sName}」本機圖示`);
+    } catch (err) {
+      window.showToast("圖片處理失敗，請換一張再試", true);
+    }
+  });
+
+  document.getElementById("btn-main-cat-reset-icon")?.addEventListener("click", async () => {
+    const mName = document.getElementById("manage-main-cat-select")?.value || "";
+    if (!mName) return;
+    await clearCategoryIcon(makeMainIconKey(mName));
+    window.showToast(`已重設主類「${mName}」為自動判別／預設圓標`);
+  });
+
+  document.getElementById("btn-sub-cat-reset-icon")?.addEventListener("click", async () => {
+    const mName = document.getElementById("manage-main-cat-select")?.value || "";
+    const activeChip = document.querySelector("#sub-cat-chips [data-pick-sub].btn-primary");
+    const sName = activeChip?.dataset?.pickSub || "";
+    if (!mName || !sName) return;
+    await clearCategoryIcon(makeSubIconKey(mName, sName));
+    window.showToast(`已重設子類「${sName}」為自動判別／預設圓標`);
+  });
+
+  const runMainAi = async () => {
+    const mName = document.getElementById("manage-main-cat-select")?.value || "";
+    if (!mName) return;
+    const btn = document.getElementById("btn-main-cat-ai-icon");
+    if (btn) { btn.disabled = true; btn.textContent = "生成中..."; }
+    try {
+      window.showToast(`正在為「${mName}」生成圓形圖示...`);
+      const blob = await generateMorandiCircleIconWithGemini(mName, mName, "");
+      await setCategoryIconBlob(makeMainIconKey(mName), blob, "ai");
+      window.showToast(`已完成「${mName}」AI 圖示並存於本機`);
+    } catch (err) {
+      if (err?.message === "NO_API_KEY") {
+        openCatAiKeyModal(runMainAi);
+      } else {
+        window.showToast(err?.message || "AI 生成失敗", true);
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "AI 生成"; }
+    }
+  };
+
+  const runSubAi = async () => {
+    const mName = document.getElementById("manage-main-cat-select")?.value || "";
+    const activeChip = document.querySelector("#sub-cat-chips [data-pick-sub].btn-primary");
+    const sName = activeChip?.dataset?.pickSub || "";
+    if (!mName || !sName) return window.showToast("請先選擇子類別", true);
+    const btn = document.getElementById("btn-sub-cat-ai-icon");
+    if (btn) { btn.disabled = true; btn.textContent = "生成中..."; }
+    try {
+      window.showToast(`正在為「${sName}」生成圓形圖示...`);
+      const blob = await generateMorandiCircleIconWithGemini(`${mName} - ${sName}`, mName, sName);
+      await setCategoryIconBlob(makeSubIconKey(mName, sName), blob, "ai");
+      window.showToast(`已完成「${sName}」AI 圖示並存於本機`);
+    } catch (err) {
+      if (err?.message === "NO_API_KEY") {
+        openCatAiKeyModal(runSubAi);
+      } else {
+        window.showToast(err?.message || "AI 生成失敗", true);
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "AI 生成"; }
+    }
+  };
+
+  document.getElementById("btn-main-cat-ai-icon")?.addEventListener("click", runMainAi);
+  document.getElementById("btn-sub-cat-ai-icon")?.addEventListener("click", runSubAi);
+}
+
 async function compressImage(file, maxDim = 1280, quality = 0.72) {
   const url = URL.createObjectURL(file);
   try {
@@ -220,7 +610,6 @@ const DEFAULT_PRESETS = [
   { label: "飲料 45", type: "支出", amount: 45, mainCat: "飲食", subCat: "飲料/點心", account: "現金", name: "飲料" }
 ];
 
-// 柔和莫蘭迪淡色系分類色票
 const CAT_COLORS = {
   "飲食": "#c98663", "交通": "#6694ad", "購物": "#be7a96", "娛樂": "#8e7eb3",
   "個人": "#5e9c96", "醫療": "#c96f6b", "家居": "#7983b5", "家庭": "#c4965a",
@@ -296,7 +685,6 @@ function evaluateSafeMath(expr) {
   return stack.reduce((a, b) => a + b, 0);
 }
 
-// 僅依時段預選分類，不預設金額與名稱（金額維持 0）
 function getSmartMealSeed() {
   const h = new Date().getHours();
   if (h >= 5 && h < 10) return { mainCat: "飲食", subCat: "早餐" };
@@ -665,8 +1053,11 @@ function patchLedgerAndBalances() {
           const isXfer = (tx.type === "轉帳" || tx.type === "轉出" || tx.type === "轉入");
           const sign = isXfer ? "" : (isOut ? "-" : "+");
           const colorCls = isXfer ? "text-cyan-400" : (isOut ? "text-rose-400" : "text-emerald-400");
-          const dotColor = catColor(tx.mainCat);
-          const initialChar = (tx.mainCat || tx.type || "帳").slice(0, 1);
+          const vis = detectCategoryVisual(tx.mainCat, tx.subCat);
+          const dotColor = vis.color || catColor(tx.mainCat);
+          const initialChar = vis.glyph || (tx.mainCat || tx.type || "帳").slice(0, 1);
+          const iconKey = tx.subCat ? makeSubIconKey(tx.mainCat || "", tx.subCat) : makeMainIconKey(tx.mainCat || "");
+          const cachedIconUrl = iconKey ? catIconUrlCache.get(iconKey) : "";
 
           const wrap = document.createElement("div");
           wrap.className = "swipe-row-wrap";
@@ -676,8 +1067,8 @@ function patchLedgerAndBalances() {
               <span class="text-rose-400">刪除 ←</span>
             </div>
             <div class="swipe-row-content px-3 py-2 flex justify-between items-center gap-2.5">
-              <div class="w-8 h-8 rounded-full flex items-center justify-center text-white font-extrabold text-xs shrink-0" style="background-color:${dotColor}">
-                ${esc(initialChar)}
+              <div class="tx-cat-avatar w-8 h-8 rounded-full overflow-hidden flex items-center justify-center text-white font-extrabold text-xs shrink-0" data-icon-key="${esc(iconKey)}" style="background-color:${cachedIconUrl ? "transparent" : dotColor}">
+                ${cachedIconUrl ? `<img src="${cachedIconUrl}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block">` : esc(initialChar)}
               </div>
               <div class="min-w-0 flex-1">
                 <div class="text-sm font-bold truncate leading-snug">${esc(tx.name || tx.subCat || tx.mainCat || tx.type)}${tx.hasPhoto ? ` <span class="qe-photo-badge" title="照片">📷</span>` : ""}</div>
@@ -686,6 +1077,10 @@ function patchLedgerAndBalances() {
               <div class="text-sm font-extrabold whitespace-nowrap shrink-0 ${colorCls}">${sign}${esc(tx.currency || "TWD")} ${Math.abs(Number(tx.amount || 0)).toLocaleString()}</div>
             </div>`;
 
+          const avEl = wrap.querySelector(".tx-cat-avatar");
+          if (avEl && iconKey && !cachedIconUrl) {
+            hydrateCategoryIconEl(avEl, iconKey, tx.mainCat || "", tx.subCat || "");
+          }
           const content = wrap.querySelector(".swipe-row-content");
           if (tx.hasPhoto) hydratePhotoBadge(wrap, tx);
           let startX = 0, startY = 0, curDx = 0, lockedAxis = null;
@@ -1470,6 +1865,7 @@ function setKeypadCollapsed(collapsed) {
 
 function buildQuickEntryUI() {
   if (document.getElementById("qe-modal")) return;
+  bindCategoryIconManagerUI();
 
   const setCalExpanded = (v) => {
     if (calendarExpanded === v) return;
@@ -1977,22 +2373,68 @@ function renderCategoryChips() {
       visible[visible.length - 1] = selectedMainCat;
     }
   }
-  mRow.innerHTML = visible.map(m => `
-    <button type="button" data-m="${esc(m)}" style="--cc:${catColor(m)}" class="qe-m-chip qe-cat-tile ${m === selectedMainCat ? "is-on" : ""}">
-      <span class="qe-cat-ico">${esc(Array.from(m)[0] || "?")}</span><span class="qe-cat-name">${esc(m)}</span>
-    </button>
-  `).join("") + (needToggle ? `
+  mRow.innerHTML = visible.map(m => {
+    const vis = detectCategoryVisual(m, "");
+    const mKey = makeMainIconKey(m);
+    const cachedUrl = catIconUrlCache.get(mKey);
+    const innerHtml = cachedUrl
+      ? `<img src="${cachedUrl}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block">`
+      : esc(vis.glyph);
+    const bgStyle = cachedUrl ? "background:transparent" : `--cc:${vis.color}`;
+    return `
+      <button type="button" data-m="${esc(m)}" data-mkey="${esc(mKey)}" style="${bgStyle}" class="qe-m-chip qe-cat-tile ${m === selectedMainCat ? "is-on" : ""}">
+        <span class="qe-cat-ico">${innerHtml}</span><span class="qe-cat-name">${esc(m)}</span>
+      </button>
+    `;
+  }).join("") + (needToggle ? `
     <button type="button" data-toggle="1" class="qe-cat-tile more">
       <span class="qe-cat-ico">${qeCatExpanded ? "︿" : "﹀"}</span><span class="qe-cat-name">${qeCatExpanded ? "收合" : "更多"}</span>
     </button>` : "");
+
+  mRow.querySelectorAll(".qe-m-chip").forEach(btn => {
+    const mKey = btn.dataset.mkey;
+    const mName = btn.dataset.m;
+    const icoEl = btn.querySelector(".qe-cat-ico");
+    if (mKey && icoEl && !catIconUrlCache.get(mKey)) {
+      hydrateCategoryIconEl(icoEl, mKey, mName, "").then(() => {
+        if (catIconUrlCache.get(mKey)) btn.style.background = "transparent";
+      });
+    }
+  });
 
   const subs = cats[selectedMainCat] || ["一般"];
   if (!subs.includes(selectedSubCat)) selectedSubCat = subs[0] || "一般";
   sRow.style.setProperty("--cc", catColor(selectedMainCat));
   sRow.classList.add("qe-sub-row");
-  sRow.innerHTML = subs.map((sub, i) => `
-    <button type="button" data-s="${esc(sub)}" style="--cc:${catColor(selectedMainCat)}" class="qe-s-chip qe-sub-chip px-3 py-1.5 rounded-lg text-xs font-semibold ${i % 2 ? "alt" : ""} ${sub === selectedSubCat ? "is-on" : ""}">${esc(sub)}</button>
-  `).join("");
+  sRow.innerHTML = subs.map((sub, i) => {
+    const sKey = makeSubIconKey(selectedMainCat, sub);
+    const cachedSubUrl = catIconUrlCache.get(sKey);
+    const subVis = detectCategoryVisual(selectedMainCat, sub);
+    const dotHtml = cachedSubUrl
+      ? `<img src="${cachedSubUrl}" alt="" style="width:16px;height:16px;object-fit:cover;border-radius:50%;display:inline-block;margin-right:4px;vertical-align:middle">`
+      : `<span style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:${subVis.color};color:#fff;font-size:9px;font-weight:800;margin-right:4px;vertical-align:middle">${esc(subVis.glyph)}</span>`;
+    return `<button type="button" data-s="${esc(sub)}" data-skey="${esc(sKey)}" style="--cc:${catColor(selectedMainCat)}" class="qe-s-chip qe-sub-chip px-3 py-1.5 rounded-lg text-xs font-semibold ${i % 2 ? "alt" : ""} ${sub === selectedSubCat ? "is-on" : ""}">${dotHtml}<span>${esc(sub)}</span></button>`;
+  }).join("");
+
+  sRow.querySelectorAll(".qe-s-chip").forEach(btn => {
+    const sKey = btn.dataset.skey;
+    const sName = btn.dataset.s;
+    if (sKey && !catIconUrlCache.has(sKey)) {
+      CatIconDB.get(sKey).then(blob => {
+        if (blob) {
+          const u = URL.createObjectURL(blob);
+          catIconUrlCache.set(sKey, u);
+          catIconMetaCache.set(sKey, "custom");
+          if (btn.isConnected) {
+            const dot = btn.firstElementChild;
+            if (dot) dot.outerHTML = `<img src="${u}" alt="" style="width:16px;height:16px;object-fit:cover;border-radius:50%;display:inline-block;margin-right:4px;vertical-align:middle">`;
+          }
+        } else {
+          catIconUrlCache.set(sKey, "");
+        }
+      }).catch(() => {});
+    }
+  });
 
   mRow.querySelectorAll("[data-toggle]").forEach(b => {
     b.addEventListener("click", () => { qeCatExpanded = !qeCatExpanded; renderCategoryChips(); });
@@ -2251,10 +2693,14 @@ window.addEventListener("finance:render", () => {
 });
 window.addEventListener("finance:logout", () => {
   clearAllPhotoUrlCache();
+  for (const [, u] of catIconUrlCache.entries()) {
+    if (u) try { URL.revokeObjectURL(u); } catch (e) {}
+  }
+  catIconUrlCache.clear();
+  catIconMetaCache.clear();
   qeBooted = false;
 });
 bootQuickEntry();
-
 
 function openAdjustAccountBalanceSheet(accItem, mIdx, monthStr) {
   document.getElementById("acc-adj-sheet")?.remove();
