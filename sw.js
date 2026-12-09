@@ -1,11 +1,11 @@
-const CACHE_NAME = "finance-pwa-v37";
+const CACHE_NAME = "finance-pwa-v38";
 const CDN_CACHE = "finance-cdn-v2";
 const CORE_ASSETS = [
   "./index.html",
   "./manifest.json",
   "./quick-entry.js?v=24",
   "./stage3-addons.js?v=26",
-  "./modern-theme.css?v=19",
+  "./modern-theme.css?v=20",
   "./themes.css?v=3",
   "./themes.js?v=1",
   "./layout.js?v=1",
@@ -25,7 +25,7 @@ const CDN_ASSETS = [
 
 function isCdn(url) {
   return url.hostname === "unpkg.com" ||
-         (url.hostname === "www.gstatic.com" && url.pathname.startsWith("/firebasejs/"));
+    (url.hostname === "www.gstatic.com" && url.pathname.startsWith("/firebasejs/"));
 }
 
 self.addEventListener("install", (event) => {
