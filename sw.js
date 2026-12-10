@@ -1,11 +1,11 @@
-const CACHE_NAME = "finance-pwa-v40";
+const CACHE_NAME = "finance-pwa-v41";
 const CDN_CACHE = "finance-cdn-v2";
 const CORE_ASSETS = [
   "./index.html",
   "./manifest.json",
-  "./quick-entry.js?v=26",
-  "./stage3-addons.js?v=26",
-  "./modern-theme.css?v=20",
+  "./quick-entry.js?v=27",
+  "./stage3-addons.js?v=27",
+  "./modern-theme.css?v=21",
   "./themes.css?v=3",
   "./themes.js?v=1",
   "./layout.js?v=1",
@@ -96,9 +96,6 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (url.origin === location.origin) {
-    /* 先用快取立刻回應，同時在背景更新（stale-while-revalidate）。
-       頁面本體統一用 index.html 當快取鍵，不受 ?src=pwa 之類參數影響；
-       JS/CSS 依 ?v= 版本號精確比對，改版後會自動抓新的。 */
     const isNav = req.mode === "navigate" || url.pathname.endsWith("/") || url.pathname.endsWith("/index.html");
     const key = isNav ? NAV_KEY : req;
     event.respondWith((async () => {
@@ -117,8 +114,8 @@ self.addEventListener("fetch", (event) => {
         return res;
       } catch (e) {
         return (await caches.match(req, { ignoreSearch: true })) ||
-               (await cache.match(NAV_KEY)) ||
-               Response.error();
+          (await cache.match(NAV_KEY)) ||
+          Response.error();
       }
     })());
   }

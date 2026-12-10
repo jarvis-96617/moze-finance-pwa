@@ -65,7 +65,7 @@
         tt = setTimeout(function () {
           el.className = isErr ? 'err' : '';
           undoHandler = null;
-        }, undoHandler ? 5000 : (isErr ? 4500 : 2200));
+        }, undoHandler ? 10000 : (isErr ? 4500 : 2200));
       };
 
       window.esc = function (s) {
@@ -321,7 +321,6 @@
       #assets-list > * { break-inside:avoid; margin:0 0 12px !important; }
     }
 
-    /* 薪資分配緊湊單列與貸款/訂閱卡片樣式 */
     .sal-compact-row {
       display: grid;
       grid-template-columns: minmax(0, 1.25fr) 74px minmax(0, 1fr) auto;
@@ -357,7 +356,7 @@
       touch-action: pan-y;
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=20">
+  <link rel="stylesheet" href="modern-theme.css?v=21">
   <link rel="stylesheet" href="themes.css?v=3">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
@@ -672,6 +671,14 @@
         </div>
 
         <div id="sub-overview" class="asset-sub-panel space-y-2">
+          <div id="undo-deleted-acc-banner" class="hidden glass-card p-2.5 border border-amber-500/35 bg-amber-500/10 flex items-center justify-between gap-2 text-xs">
+            <span id="txt-undo-deleted-acc" class="font-semibold text-amber-400 truncate">已刪除帳戶</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" id="btn-undo-deleted-acc" class="px-2.5 py-1 rounded-lg btn-primary font-bold">復原帳戶</button>
+              <button type="button" id="btn-dismiss-undo-acc" class="px-2 py-1 rounded-lg btn-secondary">關閉</button>
+            </div>
+          </div>
+
           <div class="glass-card p-3 space-y-2.5">
             <div class="flex justify-between items-center flex-wrap gap-2 pb-2 border-b">
               <span class="text-xs text-slate-400 font-semibold uppercase">淨資產總覽 (台幣計價)</span>
@@ -1053,7 +1060,6 @@
           <button id="btn-del-main-cat" type="button" class="px-3 py-1.5 btn-secondary rounded-xl text-rose-400 font-semibold shrink-0">刪主類</button>
         </div>
 
-        <!-- 主類別圖示設定列（上傳圖片 / 點擊 AI 生成 / 自動判別重設） -->
         <div id="main-cat-icon-box" class="p-2.5 rounded-xl bg-slate-900/40 border space-y-2">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">
@@ -1078,7 +1084,6 @@
         </div>
         <div id="sub-cat-chips" class="flex flex-wrap gap-1.5 pt-1"></div>
 
-        <!-- 子類別圖示設定列（點選上方子類別晶片即可管理該子類別圖示） -->
         <div id="sub-cat-icon-box" class="p-2.5 rounded-xl bg-slate-900/40 border space-y-2">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">
@@ -1399,6 +1404,7 @@
     let categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
     let projects = [];
     let selectedSubCatInManage = "";
+    let lastDeletedAccountSnapshot = null;
 
     let subscriptions = [];
     let loans = [];
@@ -1708,7 +1714,7 @@
     const ONBOARDING_STEPS = [
       {
         title: "1. 點「＋」快速記一筆",
-        desc: "點擊底部中央「＋」可立即開啟計算機式記帳面板；長按「＋」還能展開常用分類扇形選單，單手滑動就能選好類別。"
+        desc: "點擊底部中央「＋」可立即開啟快速記帳面板（直接點擊金額欄即呼出原生數字鍵盤）；長按「＋」還能展開常用分類扇形選單。"
       },
       {
         title: "2. 切換月份與個人／共同帳本",
@@ -1716,7 +1722,7 @@
       },
       {
         title: "3. 掌握帳戶餘額與信用卡補水",
-        desc: "切到「資產」分頁可查看各銀行、現金、信用卡與證券現值，並自動試算各扣款帳戶還差多少錢（補水試算）。"
+        desc: "切到「資產」分頁點擊任一帳戶可查看該帳戶所有牽扯明細，並自動試算各信用卡扣款帳戶還差多少錢（補水試算）。"
       },
       {
         title: "4. 備份與本機資料小提醒",
@@ -2113,6 +2119,7 @@
       allSharedFetched.clear();
       personalTx = [];
       sharedTx = [];
+      lastDeletedAccountSnapshot = null;
       window.dispatchEvent(new CustomEvent("finance:logout"));
       signOut(auth);
     });
@@ -2794,8 +2801,50 @@
       return "單次 · 不限日期";
     }
 
+    // ===== 持久化「復原剛刪除的帳戶」快捷提示列 =====
+    function syncDeletedAccountBanner() {
+      const banner = document.getElementById("undo-deleted-acc-banner");
+      const txtEl = document.getElementById("txt-undo-deleted-acc");
+      if (!banner || !txtEl) return;
+      if (lastDeletedAccountSnapshot && lastDeletedAccountSnapshot.account) {
+        txtEl.textContent = `剛刪除了帳戶「${lastDeletedAccountSnapshot.account.name}」`;
+        banner.classList.remove("hidden");
+      } else {
+        banner.classList.add("hidden");
+      }
+    }
+
+    async function restoreLastDeletedAccount() {
+      if (!lastDeletedAccountSnapshot || !lastDeletedAccountSnapshot.account) return;
+      const { account, index } = lastDeletedAccountSnapshot;
+      if (!Array.isArray(globalData?.assets?.accounts)) globalData.assets.accounts = [];
+      const curList = globalData.assets.accounts;
+      if (!curList.some(a => a.name === account.name)) {
+        curList.splice(Math.min(index, curList.length), 0, JSON.parse(JSON.stringify(account)));
+      }
+      try {
+        await saveOverviewCloud();
+        lastDeletedAccountSnapshot = null;
+        syncDeletedAccountBanner();
+        if (!document.getElementById("accounts-modal")?.classList.contains("hidden")) {
+          buildAccountsEditor();
+        }
+        renderAll();
+        window.showToast(`已復原帳戶「${account.name}」`);
+      } catch (rErr) {
+        window.showToast("復原失敗：" + ((rErr && rErr.message) || "請稍後再試"), true);
+      }
+    }
+
+    document.getElementById("btn-undo-deleted-acc")?.addEventListener("click", restoreLastDeletedAccount);
+    document.getElementById("btn-dismiss-undo-acc")?.addEventListener("click", () => {
+      lastDeletedAccountSnapshot = null;
+      syncDeletedAccountBanner();
+    });
+
     function renderAll() {
       updateStarterBanner();
+      syncDeletedAccountBanner();
       renderHomeCards();
       const mIdx = parseInt(selectMonth.value || "0", 10);
       const isShared = activeBookId !== "personal";
@@ -3357,29 +3406,15 @@
       if (!confirm(msg)) return false;
       const removed = JSON.parse(JSON.stringify(list[idx]));
       list.splice(idx, 1);
+      lastDeletedAccountSnapshot = { account: removed, index: idx };
       try {
         await saveOverviewCloud();
         renderAll();
-        window.showToast(`已刪除帳戶「${name}」`, false, async () => {
-          try {
-            if (!Array.isArray(globalData?.assets?.accounts)) globalData.assets.accounts = [];
-            const curList = globalData.assets.accounts;
-            if (!curList.some(a => a.name === removed.name)) {
-              curList.splice(Math.min(idx, curList.length), 0, removed);
-            }
-            await saveOverviewCloud();
-            if (!document.getElementById("accounts-modal")?.classList.contains("hidden")) {
-              buildAccountsEditor();
-            }
-            renderAll();
-            window.showToast(`已復原帳戶「${removed.name}」`);
-          } catch (rErr) {
-            window.showToast("復原失敗：" + ((rErr && rErr.message) || "請稍後再試"), true);
-          }
-        });
+        window.showToast(`已刪除帳戶「${name}」`, false, () => restoreLastDeletedAccount());
         return true;
       } catch (err) {
         list.splice(Math.min(idx, list.length), 0, removed);
+        lastDeletedAccountSnapshot = null;
         renderAll();
         window.showToast("刪除帳戶失敗：" + ((err && err.message) || "請檢查網路或權限"), true);
         return false;
@@ -4249,7 +4284,7 @@
     (function () {
       var btn = document.getElementById("btn-theme"); if (!btn) return;
       var KEY = "themeMode", order = ["auto", "light", "dark", "time"],
-        labels = { auto: "外觀：跟隨系統", light: "外觀：日間模式", dark: "外觀：夜間模式", time: "外觀：依時間（06–18 日間）" };
+          labels = { auto: "外觀：跟隨系統", light: "外觀：日間模式", dark: "外觀：夜間模式", time: "外觀：依時間（06–18 日間）" };
       function mode() { try { var v = localStorage.getItem(KEY) || "auto"; return labels[v] ? v : "auto"; } catch (e) { return "auto"; } }
       function render() {
         var spans = btn.querySelectorAll("span");
@@ -4693,8 +4728,8 @@
       }, true);
     })();
   </script>
-  <script type="module" src="./stage3-addons.js?v=26"></script>
-  <script type="module" src="./quick-entry.js?v=26"></script>
+  <script type="module" src="./stage3-addons.js?v=27"></script>
+  <script type="module" src="./quick-entry.js?v=27"></script>
   <script type="module" src="./features.js?v=5"></script>
 </body>
 </html>

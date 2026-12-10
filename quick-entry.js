@@ -211,7 +211,6 @@ async function svgStringToPngBlob(svgCode, size = 256) {
   if (!/xmlns=/.test(cleanSvg)) {
     cleanSvg = cleanSvg.replace(/<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
   }
-  // 移除任何潛在腳本標籤或事件屬性確保安全
   cleanSvg = cleanSvg
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/\son\w+="[^"]*"/gi, "")
@@ -236,7 +235,7 @@ async function svgStringToPngBlob(svgCode, size = 256) {
   }
 }
 
-// ===== 使用免費版文字模型（gemini-2.5-flash-lite / gemini-3.1-flash-lite-preview）生成莫蘭迪圓形 SVG 圖示 =====
+// ===== 使用免費版文字模型生成莫蘭迪圓形 SVG 圖示 =====
 async function generateMorandiCircleIconWithGemini(labelName, mainCat = "", subCat = "") {
   const apiKey = getStoredGeminiApiKey();
   if (!apiKey) {
@@ -630,6 +629,7 @@ async function hydratePhotoBadge(wrap, tx) {
 const LAST_CAT_ACC_KEY = "mozeLastCatAccV1";
 const RECENT_CATS_KEY = "mozeRecentCatsV1";
 const CARD_BANK_MAP_KEY = "financeCardBankMapV1";
+const CARD_GAP_EXCLUDED_KEY = "financeCardGapExcludedV1";
 const SUPPORTED_CURRENCIES = ["TWD", "JPY", "KRW", "USD"];
 
 let calcExpr = "";
@@ -979,38 +979,177 @@ function updateModeButtons() {
   }
 }
 
-async function handleDeleteCreditCardAccount(cardName) {
-  if (!cardName) return;
-  if (window.__FINANCE_APP__?.deleteAccount) {
-    await window.__FINANCE_APP__.deleteAccount(cardName);
-    return;
-  }
+// ===== 帳戶總覽點擊查看該帳戶牽扯的所有帳務明細 =====
+function openAccountLedgerSheet(accItem, mIdx, monthStr) {
+  document.getElementById("acc-tx-detail-sheet")?.remove();
   const state = window.__FINANCE_APP__?.getState?.();
-  const list = state?.globalData?.assets?.accounts;
-  const uid = auth.currentUser?.uid;
-  if (!uid || !Array.isArray(list)) {
-    window.showToast("目前無法刪除帳戶，請確認網路與登入狀態", true);
-    return;
-  }
-  const idx = list.findIndex(a => a.name === cardName);
-  if (idx < 0) return;
-  if (!confirm(`確定刪除信用卡帳戶「${cardName}」？`)) return;
-  const removed = JSON.parse(JSON.stringify(list[idx]));
-  list.splice(idx, 1);
-  try {
-    await setDoc(doc(db, "users", uid, "overview", "latest"), state.globalData, { merge: true });
-    window.__FINANCE_APP__?.refreshView?.();
-    window.showToast(`已刪除帳戶「${cardName}」`, false, async () => {
-      if (!list.some(a => a.name === removed.name)) list.splice(Math.min(idx, list.length), 0, removed);
-      await setDoc(doc(db, "users", uid, "overview", "latest"), state.globalData, { merge: true });
-      window.__FINANCE_APP__?.refreshView?.();
-      window.showToast(`已復原帳戶「${removed.name}」`);
+  if (!state) return;
+
+  let scope = "month"; // "month" | "all"
+  const sheet = document.createElement("div");
+  sheet.id = "acc-tx-detail-sheet";
+  sheet.setAttribute("role", "dialog");
+  sheet.setAttribute("aria-modal", "true");
+  sheet.className = "fixed inset-0 z-[65] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4";
+
+  const renderContent = () => {
+    const st = window.__FINANCE_APP__?.getState?.() || state;
+    const targetYm = parseYmKeyFromLabel(monthStr);
+    const myEmail = (st.currentUser?.email || "").toLowerCase();
+
+    const pList = (st.personalTx || []).map(t => ({ ...t, _book: "personal" }));
+    const sList = (st.sharedTx || []).filter(t => (t.payerEmail || "").toLowerCase() === myEmail).map(t => ({ ...t, _book: st.activeBookId }));
+    const combined = [...pList, ...sList]
+      .filter(t => t.account === accItem.name || t.toAccount === accItem.name)
+      .filter(t => scope === "all" || !targetYm || parseYmKeyFromDateStr(t.date) === targetYm)
+      .sort((a, b) => txToTimestamp(b) - txToTimestamp(a));
+
+    let inSum = 0, outSum = 0;
+    combined.forEach(t => {
+      if (t.type === "餘額調整") return;
+      const amt = Math.abs(Number(t.amount || 0));
+      const fee = Math.abs(Number(t.fee || 0));
+      const disc = Math.abs(Number(t.discount || 0));
+      const netOut = Math.max(0, amt - disc) + fee;
+      const netIn = Math.max(0, amt - disc);
+
+      if (t.type === "轉帳") {
+        if (t.account === accItem.name) outSum += netOut;
+        if (t.toAccount === accItem.name) inSum += netIn;
+      } else if (t.type === "轉出" || t.type === "支出" || t.type === "應付款項") {
+        if (t.account === accItem.name) outSum += netOut;
+      } else if (t.type === "轉入" || t.type === "收入" || t.type === "退款" || t.type === "應收款項") {
+        if (t.account === accItem.name) inSum += netIn;
+      }
     });
-  } catch (err) {
-    list.splice(Math.min(idx, list.length), 0, removed);
-    window.__FINANCE_APP__?.refreshView?.();
-    window.showToast("刪除失敗：" + ((err && err.message) || "請檢查網路或權限"), true);
+
+    const snapVal = Number(accItem.values?.[mIdx] || 0);
+    const curVal = Number(accItem.val || 0);
+
+    sheet.innerHTML = `
+      <div class="modal-sheet w-full max-w-lg px-5 max-h-[90vh] text-xs">
+        <div class="flex justify-between items-center border-b">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <h3 class="text-base font-bold truncate">${esc(accItem.name)}</h3>
+              <span class="cur-chip cur-${accItem.fx.cur} shrink-0">${esc(accItem.fx.cur)}</span>
+            </div>
+            <div class="text-[11px] text-slate-400 mt-0.5">${esc(accItem.category || "帳戶")} · 帳務流水明細（點擊可編輯）</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" id="acctx-adj-btn" class="px-2.5 py-1 rounded-lg btn-secondary text-[11px] font-bold">調整餘額</button>
+            <button type="button" id="acctx-close-btn" class="text-slate-400 p-1">✕</button>
+          </div>
+        </div>
+
+        <div class="modal-scroll-body space-y-2.5">
+          <div class="grid grid-cols-3 gap-1.5 text-center">
+            <div class="p-2 rounded-xl bg-slate-800/40 border">
+              <div class="text-[10px] text-slate-400">${scope === "month" ? "當月期初快照" : "當月期初快照"}</div>
+              <div class="font-bold mt-0.5">${esc(accItem.fx.sym)} ${Math.round(snapVal).toLocaleString()}</div>
+            </div>
+            <div class="p-2 rounded-xl bg-slate-800/40 border">
+              <div class="text-[10px] text-slate-400">${scope === "month" ? "本月流入 / 流出" : "已載入流入 / 流出"}</div>
+              <div class="font-bold mt-0.5 text-[11px]">
+                <span class="text-emerald-400">+${Math.round(inSum).toLocaleString()}</span> / <span class="text-rose-400">-${Math.round(outSum).toLocaleString()}</span>
+              </div>
+            </div>
+            <div class="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/25">
+              <div class="text-[10px] text-cyan-400">目前帳面餘額</div>
+              <div class="font-extrabold mt-0.5 ${curVal < 0 ? "text-rose-400" : ""}">${esc(accItem.fx.sym)} ${Math.round(curVal).toLocaleString()}</div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-slate-400">相關帳務（共 ${combined.length} 筆）</span>
+            <div class="flex gap-1">
+              <button type="button" data-scope="month" class="acctx-scope-btn px-2.5 py-1 rounded-lg font-bold ${scope === "month" ? "btn-primary" : "btn-secondary"}">當月 (${esc(monthStr)})</button>
+              <button type="button" data-scope="all" class="acctx-scope-btn px-2.5 py-1 rounded-lg font-bold ${scope === "all" ? "btn-primary" : "btn-secondary"}">全部歷史</button>
+            </div>
+          </div>
+
+          <div id="acctx-rows" class="space-y-1.5">
+            ${combined.length ? combined.map((t, idx) => {
+              const isIncomingTransfer = (t.type === "轉帳" && t.toAccount === accItem.name);
+              const isIncoming = isIncomingTransfer || ["收入", "退款", "應收款項", "轉入"].includes(t.type);
+              const amt = Math.abs(Number(t.amount || 0));
+              const fee = Math.abs(Number(t.fee || 0));
+              const disc = Math.abs(Number(t.discount || 0));
+              const displayAmt = isIncoming ? Math.max(0, amt - disc) : (Math.max(0, amt - disc) + fee);
+              const sign = isIncoming ? "+" : "-";
+              const colorCls = isIncoming ? "text-emerald-400" : "text-rose-400";
+              const xferDir = t.type === "轉帳"
+                ? (t.account === accItem.name ? `轉出 → ${t.toAccount || ""}` : `轉入 ← ${t.account || ""}`)
+                : `${t.mainCat || ""}${t.subCat ? " · " + t.subCat : ""}`;
+              return `
+                <button type="button" data-tx-idx="${idx}" class="acctx-item-btn w-full text-left p-2.5 rounded-xl bg-slate-800/40 border flex items-center justify-between gap-2">
+                  <div class="min-w-0 flex-1">
+                    <div class="font-bold text-sm truncate">${esc(t.name || t.subCat || t.mainCat || t.type)}</div>
+                    <div class="text-[11px] text-slate-400 truncate mt-0.5">${esc(normalizeIsoDate(t.date))} ${esc(t.time || "")} · ${esc(xferDir)}${fee > 0 && !isIncoming ? `（含手續費 ${fee}）` : ""}${t.note ? " · " + esc(t.note) : ""}</div>
+                  </div>
+                  <div class="font-extrabold text-sm whitespace-nowrap shrink-0 ${colorCls}">${sign}${esc(t.currency || accItem.fx.cur)} ${Math.round(displayAmt).toLocaleString()}</div>
+                </button>
+              `;
+            }).join("") : `<div class="text-center text-slate-400 py-8">此區間尚無與「${esc(accItem.name)}」相關的帳務紀錄</div>`}
+          </div>
+        </div>
+      </div>
+    `;
+
+    sheet.querySelector("#acctx-close-btn").onclick = () => sheet.remove();
+    sheet.querySelector("#acctx-adj-btn").onclick = () => {
+      sheet.remove();
+      openAdjustAccountBalanceSheet(accItem, mIdx, monthStr);
+    };
+    sheet.querySelectorAll(".acctx-scope-btn").forEach(b => {
+      b.onclick = async () => {
+        scope = b.dataset.scope;
+        if (scope === "all") {
+          window.showToast("正在載入全部歷史明細...");
+          await window.__FINANCE_APP__?.ensureAllTxLoaded?.(false);
+        }
+        renderContent();
+      };
+    });
+    sheet.querySelectorAll(".acctx-item-btn").forEach(b => {
+      b.onclick = () => {
+        const tx = combined[parseInt(b.dataset.txIdx, 10)];
+        if (tx) {
+          sheet.remove();
+          openQuickSheet(tx, null);
+        }
+      };
+    });
+  };
+
+  sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.remove(); });
+  document.body.appendChild(sheet);
+  renderContent();
+}
+
+// ===== 卡費補水移除（僅從卡費補水清單隱藏，絕不刪除帳戶總覽的原始帳戶） =====
+function getCardGapExcludedList() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(CARD_GAP_EXCLUDED_KEY) || "[]");
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) { return []; }
+}
+function saveCardGapExcludedList(list) {
+  try { localStorage.setItem(CARD_GAP_EXCLUDED_KEY, JSON.stringify(list)); } catch (e) {}
+}
+function excludeFromCardGap(cardName) {
+  if (!cardName) return;
+  const list = getCardGapExcludedList();
+  if (!list.includes(cardName)) {
+    list.push(cardName);
+    saveCardGapExcludedList(list);
   }
+  patchLedgerAndBalances();
+  window.showToast(`已從卡費補水移除「${cardName}」（原帳戶仍保留於帳戶總覽）`, false, () => {
+    saveCardGapExcludedList(getCardGapExcludedList().filter(n => n !== cardName));
+    patchLedgerAndBalances();
+    window.showToast(`已恢復「${cardName}」至卡費補水`);
+  });
 }
 
 function patchLedgerAndBalances() {
@@ -1252,7 +1391,7 @@ function patchLedgerAndBalances() {
             <button type="button" class="btn-adj-acc px-2.5 py-1 rounded-lg btn-primary text-[11px]">調整餘額</button>
             <button type="button" class="btn-adj-acc px-2.5 py-1 rounded-lg btn-primary text-[11px]">調整餘額</button>
           </div>
-          <div class="asset-swipe-fg flex justify-between items-center py-1.5 px-1 border-b last:border-0">
+          <div class="asset-swipe-fg flex justify-between items-center py-1.5 px-1 border-b last:border-0 cursor-pointer">
             <div class="min-w-0 flex-1 pr-2">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="text-sm font-medium truncate">${esc(it.name)}</span>
@@ -1267,22 +1406,25 @@ function patchLedgerAndBalances() {
                 return `<div class="text-[10px] text-slate-400 mt-0.5">持股 ${hList.length} 檔 · 成本 ${it.fx.sym}${Math.round(hCost).toLocaleString()}</div>`;
               })()}
             </div>
-            <div class="text-right shrink-0">
-              <span class="font-bold whitespace-nowrap ${it.val < 0 ? "text-rose-400" : ""}">${it.fx.sym} ${Math.round(it.val).toLocaleString()}</span>
-              ${(() => {
-                const { isSec } = accountKind(it);
-                const hList = isSec ? (state.portfolioByMonth?.[monthStr] || []).filter(p => p.account === it.name) : [];
-                if (!hList.length) return "";
-                const hCost = hList.reduce((s, p) => s + (Number(p.cost) || 0), 0);
-                const pl = Math.round(it.val - hCost);
-                return `<div class="text-[10px] font-bold ${pl >= 0 ? "text-emerald-400" : "text-rose-400"}">${pl >= 0 ? "+" : ""}${it.fx.sym}${pl.toLocaleString()}</div>`;
-              })()}
+            <div class="text-right shrink-0 flex items-center gap-1.5">
+              <div>
+                <span class="font-bold whitespace-nowrap ${it.val < 0 ? "text-rose-400" : ""}">${it.fx.sym} ${Math.round(it.val).toLocaleString()}</span>
+                ${(() => {
+                  const { isSec } = accountKind(it);
+                  const hList = isSec ? (state.portfolioByMonth?.[monthStr] || []).filter(p => p.account === it.name) : [];
+                  if (!hList.length) return "";
+                  const hCost = hList.reduce((s, p) => s + (Number(p.cost) || 0), 0);
+                  const pl = Math.round(it.val - hCost);
+                  return `<div class="text-[10px] font-bold ${pl >= 0 ? "text-emerald-400" : "text-rose-400"}">${pl >= 0 ? "+" : ""}${it.fx.sym}${pl.toLocaleString()}</div>`;
+                })()}
+              </div>
+              <span class="text-slate-400 text-xs">›</span>
             </div>
           </div>`;
         const fg = rowWrap.querySelector(".asset-swipe-fg");
-        let sx = 0, sy = 0, dxCur = 0, axis = null;
+        let sx = 0, sy = 0, dxCur = 0, axis = null, didSwipe = false;
         fg.addEventListener("touchstart", (e) => {
-          sx = e.touches[0].clientX; sy = e.touches[0].clientY; dxCur = 0; axis = null;
+          sx = e.touches[0].clientX; sy = e.touches[0].clientY; dxCur = 0; axis = null; didSwipe = false;
         }, { passive: true });
         fg.addEventListener("touchmove", (e) => {
           const dx = e.touches[0].clientX - sx;
@@ -1290,6 +1432,7 @@ function patchLedgerAndBalances() {
           if (!axis && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
           if (axis === "x") {
             dxCur = dx;
+            didSwipe = true;
             rowWrap.classList.add("swiping");
             fg.style.transform = `translateX(${Math.max(-76, Math.min(76, dxCur))}px)`;
           }
@@ -1303,6 +1446,15 @@ function patchLedgerAndBalances() {
           }
           axis = null; dxCur = 0;
         });
+        fg.addEventListener("click", () => {
+          if (didSwipe) { didSwipe = false; return; }
+          if (fg.style.transform) {
+            fg.style.transform = "";
+            rowWrap.classList.remove("swiping");
+            return;
+          }
+          openAccountLedgerSheet(it, mIdx, monthStr);
+        });
         rowWrap.querySelectorAll(".btn-adj-acc").forEach(b => b.addEventListener("click", (ev) => {
           ev.stopPropagation();
           fg.style.transform = "";
@@ -1315,13 +1467,17 @@ function patchLedgerAndBalances() {
     }
   }
 
+  // ===== 卡費補水：僅顯示 category === "信用卡"，排除電子票證（悠遊卡等） =====
   const gapEl = document.getElementById("card-gap-list");
   if (gapEl) {
     let savedMap = {};
     try { savedMap = JSON.parse(localStorage.getItem(CARD_BANK_MAP_KEY) || "{}"); } catch (e) {}
+    const excludedCards = getCardGapExcludedList();
 
     const allAccs = (state.globalData?.assets?.accounts || []).filter(a => !isSkippedAccount(state, a));
-    const cards = allAccs.filter(a => a.category === "信用卡" || a.name.includes("卡"));
+    const allCreditCards = allAccs.filter(a => a.category === "信用卡");
+    const cards = allCreditCards.filter(a => !excludedCards.includes(a.name));
+    const hiddenCardAccs = allCreditCards.filter(a => excludedCards.includes(a.name));
     const banks = allAccs.filter(a => a.category === "銀行" || a.category === "現金");
 
     const defaultPairs = {
@@ -1334,12 +1490,18 @@ function patchLedgerAndBalances() {
       "玉山Unicard": "玉山銀行"
     };
 
+    const restoreBarHtml = hiddenCardAccs.length ? `
+      <div class="p-2 rounded-xl bg-slate-800/40 border flex items-center justify-between gap-2 text-[11px]">
+        <span class="text-slate-400">已隱藏 ${hiddenCardAccs.length} 張信用卡試算</span>
+        <button type="button" id="btn-restore-cardgap" class="px-2.5 py-1 rounded-lg btn-secondary font-bold text-cyan-400">全部恢復顯示</button>
+      </div>` : "";
+
     if (!cards.length) {
-      gapEl.innerHTML = `<div class="text-xs text-slate-400 py-4 text-center">尚未建立信用卡帳戶，新增「信用卡」分類帳戶後即可自動試算扣款差額。</div>`;
+      gapEl.innerHTML = restoreBarHtml + `<div class="text-xs text-slate-400 py-4 text-center">目前沒有顯示中的信用卡試算（僅篩選「信用卡」分類，已排除悠遊卡等電子票證）。</div>`;
     } else if (!banks.length) {
-      gapEl.innerHTML = `<div class="text-xs text-slate-400 py-4 text-center">請先新增至少一個「銀行」或「現金」帳戶作為扣款帳戶。</div>`;
+      gapEl.innerHTML = restoreBarHtml + `<div class="text-xs text-slate-400 py-4 text-center">請先新增至少一個「銀行」或「現金」帳戶作為扣款帳戶。</div>`;
     } else {
-      gapEl.innerHTML = cards.map(c => {
+      gapEl.innerHTML = restoreBarHtml + cards.map(c => {
         const chosenBank = savedMap[c.name] || (banks.find(b => b.name === defaultPairs[c.name])?.name) || banks[0].name;
         const bBal = Number(liveMap[chosenBank] || 0);
         const cDue = Math.abs(Number(liveMap[c.name] || 0));
@@ -1350,7 +1512,7 @@ function patchLedgerAndBalances() {
               <span class="truncate">${esc(c.name)}</span>
               <div class="flex items-center gap-2 shrink-0">
                 <span class="${need > 0 ? "text-rose-400" : "text-emerald-400"}">${need > 0 ? "需補 NT$ " + Math.round(need).toLocaleString() : "餘額充足"}</span>
-                <button type="button" data-del-card="${esc(c.name)}" class="del-card-acc px-2 py-0.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-400 text-xs font-bold">刪除</button>
+                <button type="button" data-hide-card="${esc(c.name)}" class="hide-card-gap px-2 py-0.5 rounded-lg btn-secondary text-slate-300 text-xs font-bold" title="僅從補水試算移除，不刪除原帳戶">移除</button>
               </div>
             </div>
             <div class="flex items-center justify-between gap-2 text-slate-400">
@@ -1373,10 +1535,16 @@ function patchLedgerAndBalances() {
         });
       });
 
-      gapEl.querySelectorAll(".del-card-acc").forEach(btn => {
-        btn.addEventListener("click", () => handleDeleteCreditCardAccount(btn.dataset.delCard));
+      gapEl.querySelectorAll(".hide-card-gap").forEach(btn => {
+        btn.addEventListener("click", () => excludeFromCardGap(btn.dataset.hideCard));
       });
     }
+
+    gapEl.querySelector("#btn-restore-cardgap")?.addEventListener("click", () => {
+      saveCardGapExcludedList([]);
+      patchLedgerAndBalances();
+      window.showToast("已恢復所有信用卡至補水試算");
+    });
   }
 
   renderStatisticsCharts(state, monthAll, mIdx);
@@ -1906,7 +2074,7 @@ function setKeypadCollapsed(collapsed) {
   const label = document.getElementById("qe-kp-bar-label");
   if (!card) return;
   card.classList.toggle("is-kp-collapsed", !!collapsed);
-  if (label) label.textContent = collapsed ? "展開數字鍵盤" : "下滑或點此收合鍵盤";
+  if (label) label.textContent = collapsed ? "展開計算機鍵盤（加減乘除）" : "收合計算機鍵盤";
 }
 
 function buildQuickEntryUI() {
@@ -2044,7 +2212,7 @@ function buildQuickEntryUI() {
   sheet.setAttribute("aria-modal", "true");
   sheet.className = "hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4";
   sheet.innerHTML = `
-    <div id="qe-sheet-card" class="qe-sheet w-full max-w-md text-xs">
+    <div id="qe-sheet-card" class="qe-sheet is-kp-collapsed w-full max-w-md text-xs">
       <div id="qe-grabber-zone" class="flex flex-col items-center cursor-grab pt-1.5">
         <div class="w-10 h-1.5 rounded-full bg-slate-400/40"></div>
       </div>
@@ -2080,7 +2248,7 @@ function buildQuickEntryUI() {
               <select id="qe-cur-sel" aria-label="選擇幣別" class="qe-cur-pill cur-chip cur-TWD" style="cursor:pointer;border:1px solid currentColor;padding:3px 6px;border-radius:8px;font-size:11.5px;font-weight:800;background:var(--btn-sec-bg)">
                 ${SUPPORTED_CURRENCIES.map(c => `<option value="${c}">${c}</option>`).join("")}
               </select>
-              <div id="qe-amount-display" class="qe-amount">0</div>
+              <input type="text" inputmode="decimal" id="qe-amount-display" aria-label="輸入金額" class="qe-amount-inp" placeholder="0" autocomplete="off">
             </div>
             <div class="qe-name-box">
               <input type="text" id="qe-name-input" placeholder="名稱（可選）">
@@ -2093,9 +2261,9 @@ function buildQuickEntryUI() {
         <div id="qe-invoice-badge-wrap" class="hidden"></div>
 
         <div id="qe-advanced-panel" class="qe-field-grid">
-          <label class="qe-field"><span>帳戶</span><select id="qe-acc-sel" aria-label="選擇帳戶"></select></label>
-          <label class="qe-field"><span>額外費用（手續費）</span><input type="number" inputmode="decimal" id="qe-fee-inp" aria-label="手續費" placeholder="0"></label>
-          <div id="qe-xfer-to-wrap" class="qe-field full hidden"><span>轉入帳戶</span><select id="qe-to-acc-sel" aria-label="轉入帳戶"></select></div>
+          <label class="qe-field"><span id="qe-acc-label">帳戶</span><select id="qe-acc-sel" aria-label="選擇帳戶"></select></label>
+          <div id="qe-xfer-to-wrap" class="qe-field hidden"><span>轉入帳戶</span><select id="qe-to-acc-sel" aria-label="轉入帳戶"></select></div>
+          <label id="qe-fee-wrap" class="qe-field"><span>額外費用（手續費）</span><input type="number" inputmode="decimal" id="qe-fee-inp" aria-label="手續費" placeholder="0"></label>
           <label class="qe-field"><span>商家</span><input type="text" id="qe-merchant-inp" aria-label="商家" placeholder="選填"></label>
           <label class="qe-field"><span>專案</span><select id="qe-proj-sel" aria-label="專案"></select></label>
           <div class="qe-field full qe-date-field">
@@ -2113,18 +2281,22 @@ function buildQuickEntryUI() {
       </div>
 
       <div id="qe-keypad-wrap">
-        <button id="qe-kp-bar" type="button" class="qe-kp-bar" aria-label="往下滑隱藏鍵盤或點擊切換">
+        <button id="qe-kp-bar" type="button" class="qe-kp-bar" aria-label="展開或收合計算機鍵盤">
           <span class="qe-kp-pill"></span>
-          <span id="qe-kp-bar-label">下滑或點此收合鍵盤</span>
+          <span id="qe-kp-bar-label">展開計算機鍵盤（加減乘除）</span>
         </button>
-        <div class="qe-pad">
+        <div class="qe-pad qe-calc-pad">
           ${["7","8","9","⌫","4","5","6","×","1","2","3","÷",".","0","-","+"].map(k => `
             <button type="button" data-key="${k}" class="qe-key-btn">${esc(k)}</button>
           `).join("")}
         </div>
-        <div class="qe-pad">
+        <div class="qe-pad qe-calc-pad">
           <button type="button" data-key="C" class="qe-key-btn">C</button>
           <button type="button" data-key="=" class="qe-key-btn font-extrabold">=</button>
+          <span></span>
+          <span></span>
+        </div>
+        <div class="qe-action-bar">
           <button id="qe-save-again-btn" type="button" class="btn-secondary">再記一筆</button>
           <button id="qe-save-btn" type="button" class="btn-primary">完成儲存</button>
         </div>
@@ -2133,6 +2305,21 @@ function buildQuickEntryUI() {
   `;
   document.body.appendChild(sheet);
   if (window.lucide) lucide.createIcons();
+
+  const amtInp = document.getElementById("qe-amount-display");
+  amtInp?.addEventListener("input", () => {
+    calcExpr = amtInp.value.replace(/[^\d.+\-*/×÷]/g, "");
+    if (amtInp.value !== calcExpr) amtInp.value = calcExpr;
+    updateQuickSummary();
+    if (pendingInvoiceNo) renderInvoiceBadge();
+  });
+  amtInp?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      amtInp.blur();
+      if (/[+\-*/×÷]/.test(calcExpr)) handleCalcKey("=");
+    }
+  });
 
   const kpBar = document.getElementById("qe-kp-bar");
   if (kpBar) {
@@ -2252,7 +2439,17 @@ function setQuickType(t) {
     b.classList.toggle("text-cyan-400", active);
   });
   const isXfer = (t === "轉帳");
-  document.getElementById("qe-xfer-to-wrap").classList.toggle("hidden", !isXfer);
+
+  // 轉帳時隱藏主類別與子類別區塊；支出／收入時顯示
+  document.getElementById("qe-main-chips")?.classList.toggle("hidden", isXfer);
+  document.getElementById("qe-sub-chips")?.classList.toggle("hidden", isXfer);
+
+  // 轉帳時：第一行「轉出帳戶」與「轉入帳戶」併排，第二行獨立放「額外費用（手續費）」
+  const accLbl = document.getElementById("qe-acc-label");
+  if (accLbl) accLbl.textContent = isXfer ? "轉出帳戶" : "帳戶";
+  document.getElementById("qe-xfer-to-wrap")?.classList.toggle("hidden", !isXfer);
+  document.getElementById("qe-fee-wrap")?.classList.toggle("full", isXfer);
+
   const accSel = document.getElementById("qe-acc-sel");
   const toSel = document.getElementById("qe-to-acc-sel");
   if (isXfer && accSel.value === toSel.value) {
@@ -2275,7 +2472,8 @@ function handleCalcKey(k) {
   } else {
     calcExpr += k;
   }
-  document.getElementById("qe-amount-display").textContent = calcExpr || "0";
+  const amtEl = document.getElementById("qe-amount-display");
+  if (amtEl) amtEl.value = calcExpr;
   updateQuickSummary();
   if (pendingInvoiceNo) renderInvoiceBadge();
 }
@@ -2343,18 +2541,19 @@ function openQuickSheet(editTx, presetSeed) {
   document.getElementById("qe-fee-inp").value = editTx?.fee || "";
   document.getElementById("qe-tags-inp").value = editTx?.tags || "";
   document.getElementById("qe-note-inp").value = editTx?.note || seed?.note || "";
-  document.getElementById("qe-amount-display").textContent = calcExpr || "0";
+  const amtEl = document.getElementById("qe-amount-display");
+  if (amtEl) amtEl.value = calcExpr;
 
   resetPhotoUI();
   if (editTx?.hasPhoto && editTx.id) {
     PhotoDB.get(editTx.id).then(blob => { if (blob && editingTxSnapshot?.id === editTx.id && !pendingPhotoBlob) showPhotoPreview(blob); }).catch(() => {});
   }
 
-  setKeypadCollapsed(false);
-  setQuickType(currentType);
+  // 預設收合自訂計算機鍵盤，點擊金額框直接彈出手機原生數字鍵盤
+  setKeypadCollapsed(true);
   renderPresetsBar();
   renderCategoryChips();
-  updateQuickSummary();
+  setQuickType(currentType);
 
   document.getElementById("qe-modal").classList.remove("hidden");
   if (window.lucide) window.lucide.createIcons();
@@ -2393,10 +2592,10 @@ function renderPresetsBar() {
         currencyManual = false;
       }
       if (p.name) document.getElementById("qe-name-input").value = p.name;
-      document.getElementById("qe-amount-display").textContent = calcExpr || "0";
-      setQuickType(currentType);
+      const amtEl = document.getElementById("qe-amount-display");
+      if (amtEl) amtEl.value = calcExpr;
       renderCategoryChips();
-      updateQuickSummary();
+      setQuickType(currentType);
     });
   });
 }
@@ -2515,7 +2714,8 @@ function renderCategoryChips() {
 function updateQuickSummary() {
   const acc = document.getElementById("qe-acc-sel")?.value || "現金";
   const toAcc = document.getElementById("qe-to-acc-sel")?.value || "";
-  const accPart = currentType === "轉帳" ? `${acc} → ${toAcc}` : acc;
+  const isXfer = currentType === "轉帳";
+  const accPart = isXfer ? `${acc} → ${toAcc}` : acc;
   if (!currencyManual) {
     currentCurrency = detectCurrencyByAccount(acc);
   }
@@ -2531,7 +2731,9 @@ function updateQuickSummary() {
       fxHint = ` · 幣別 ${currentCurrency}`;
     }
   }
-  document.getElementById("qe-sel-summary").textContent = `${currentType} · ${selectedMainCat} · ${selectedSubCat} · ${accPart}${fxHint}`;
+  document.getElementById("qe-sel-summary").textContent = isXfer
+    ? `轉帳 · ${accPart}${fxHint}`
+    : `${currentType} · ${selectedMainCat} · ${selectedSubCat} · ${accPart}${fxHint}`;
 }
 
 async function saveCurrentAsPreset() {
@@ -2555,6 +2757,8 @@ async function saveCurrentAsPreset() {
 }
 
 async function commitQuickTx(keepOpen) {
+  const rawInput = document.getElementById("qe-amount-display")?.value ?? calcExpr;
+  calcExpr = String(rawInput || "").trim();
   if (/[+\-*/×÷]/.test(calcExpr)) handleCalcKey("=");
   const amt = parseFloat(calcExpr);
   if (isNaN(amt) || amt <= 0) return alert("請先輸入大於 0 的金額");
@@ -2563,13 +2767,16 @@ async function commitQuickTx(keepOpen) {
   const uid = auth.currentUser.uid;
   const now = new Date();
   const acc = document.getElementById("qe-acc-sel").value;
-  const toAcc = currentType === "轉帳" ? document.getElementById("qe-to-acc-sel").value : "";
-  if (currentType === "轉帳" && (!acc || !toAcc || acc === toAcc)) {
+  const isXfer = currentType === "轉帳";
+  const toAcc = isXfer ? document.getElementById("qe-to-acc-sel").value : "";
+  if (isXfer && (!acc || !toAcc || acc === toAcc)) {
     return alert("請選擇兩個不同的轉出與轉入帳戶");
   }
 
+  const finalMainCat = isXfer ? "其他" : selectedMainCat;
+  const finalSubCat = isXfer ? "轉帳/調整" : selectedSubCat;
   const chosenCur = document.getElementById("qe-cur-sel")?.value || currentCurrency || detectCurrencyByAccount(acc);
-  const nameVal = document.getElementById("qe-name-input").value.trim() || (currentType === "轉帳" ? `${acc}→${toAcc}` : selectedSubCat);
+  const nameVal = document.getElementById("qe-name-input").value.trim() || (isXfer ? `${acc}→${toAcc}` : finalSubCat);
   const projVal = document.getElementById("qe-proj-sel").value || "";
   const tagsVal = document.getElementById("qe-tags-inp").value.trim() || "";
   const noteVal = document.getElementById("qe-note-inp").value.trim() || "";
@@ -2580,9 +2787,11 @@ async function commitQuickTx(keepOpen) {
 
   selectedIsoDay = pickedDate;
   ledgerViewMode = "day";
-  lastCatAccMap[`${selectedMainCat}::${selectedSubCat}`] = acc;
-  recentCats = [selectedMainCat, ...recentCats.filter(c => c !== selectedMainCat)].slice(0, 8);
-  saveLocalMeta();
+  if (!isXfer) {
+    lastCatAccMap[`${selectedMainCat}::${selectedSubCat}`] = acc;
+    recentCats = [selectedMainCat, ...recentCats.filter(c => c !== selectedMainCat)].slice(0, 8);
+    saveLocalMeta();
+  }
 
   const bookId = state.activeBookId;
   const isShared = bookId !== "personal";
@@ -2600,8 +2809,8 @@ async function commitQuickTx(keepOpen) {
       currency: chosenCur,
       amount: amt,
       fee: feeVal,
-      mainCat: selectedMainCat,
-      subCat: selectedSubCat,
+      mainCat: finalMainCat,
+      subCat: finalSubCat,
       name: nameVal,
       merchant: merchantVal,
       date: pickedDate,
@@ -2632,8 +2841,8 @@ async function commitQuickTx(keepOpen) {
       amount: amt,
       fee: feeVal,
       discount: 0,
-      mainCat: selectedMainCat,
-      subCat: selectedSubCat,
+      mainCat: finalMainCat,
+      subCat: finalSubCat,
       name: nameVal,
       merchant: merchantVal,
       date: pickedDate,
@@ -2676,7 +2885,8 @@ async function commitQuickTx(keepOpen) {
 
   if (keepOpen) {
     calcExpr = "";
-    document.getElementById("qe-amount-display").textContent = "0";
+    const amtEl = document.getElementById("qe-amount-display");
+    if (amtEl) amtEl.value = "";
     document.getElementById("qe-name-input").value = "";
     document.getElementById("qe-merchant-inp").value = "";
     document.getElementById("qe-fee-inp").value = "";

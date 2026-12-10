@@ -134,73 +134,73 @@ function injectStage3Modals() {
   if (document.getElementById("drafts-modal")) return;
   const wrap = document.createElement("div");
   wrap.innerHTML = `
-    <div id="drafts-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div class="modal-sheet w-full max-w-lg p-5 space-y-3 max-h-[92vh] overflow-y-auto text-xs">
-        <div class="flex justify-between items-center border-b pb-2.5">
-          <h3 class="text-base font-bold flex items-center gap-1.5"><i data-lucide="bell-ring" class="w-4 h-4 text-amber-400"></i> iOS 捷徑通知草稿箱</h3>
-          <button aria-label="關閉視窗" onclick="document.getElementById('drafts-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
-        </div>
-        <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-slate-300">
-          收到銀行/LINE Pay 通知後會即時出現在此。點擊草稿可標記<b>關鍵字</b>或<b>卡片帳戶</b>建立自動帶入規則，或直接連結既有紀錄避免重複。
-        </div>
-        <div id="drafts-list" class="space-y-2.5"></div>
-        <div id="draft-editor-box" class="hidden p-3 rounded-2xl bg-slate-800/60 border space-y-2.5"></div>
-        <div class="pt-2 border-t space-y-1.5">
-          <div class="font-bold text-slate-300">已記憶的自動帶入規則 (<span id="rule-count">0</span>)</div>
-          <div id="notify-rules-list" class="space-y-1 max-h-36 overflow-y-auto"></div>
-        </div>
+  <div id="drafts-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-sheet w-full max-w-lg p-5 space-y-3 max-h-[92vh] overflow-y-auto text-xs">
+      <div class="flex justify-between items-center border-b pb-2.5">
+        <h3 class="text-base font-bold flex items-center gap-1.5"><i data-lucide="bell-ring" class="w-4 h-4 text-amber-400"></i> iOS 捷徑通知草稿箱</h3>
+        <button aria-label="關閉視窗" onclick="document.getElementById('drafts-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-slate-300">
+        收到銀行/LINE Pay 通知後會即時出現在此。點擊草稿可標記<b>關鍵字</b>或<b>卡片帳戶</b>建立自動帶入規則，或直接連結既有紀錄避免重複。
+      </div>
+      <div id="drafts-list" class="space-y-2.5"></div>
+      <div id="draft-editor-box" class="hidden p-3 rounded-2xl bg-slate-800/60 border space-y-2.5"></div>
+      <div class="pt-2 border-t space-y-1.5">
+        <div class="font-bold text-slate-300">已記憶的自動帶入規則 (<span id="rule-count">0</span>)</div>
+        <div id="notify-rules-list" class="space-y-1 max-h-36 overflow-y-auto"></div>
       </div>
     </div>
+  </div>
 
-    <div id="csv-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div class="modal-sheet w-full max-w-lg p-5 space-y-3 max-h-[92vh] overflow-y-auto text-xs">
-        <div class="flex justify-between items-center border-b pb-2.5">
-          <h3 class="text-base font-bold flex items-center gap-1.5"><i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-400"></i> CSV 轉移與備份</h3>
-          <button aria-label="關閉視窗" onclick="document.getElementById('csv-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
-        </div>
+  <div id="csv-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-sheet w-full max-w-lg p-5 space-y-3 max-h-[92vh] overflow-y-auto text-xs">
+      <div class="flex justify-between items-center border-b pb-2.5">
+        <h3 class="text-base font-bold flex items-center gap-1.5"><i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-400"></i> CSV 轉移與備份</h3>
+        <button aria-label="關閉視窗" onclick="document.getElementById('csv-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
 
-        <div class="p-3 rounded-2xl bg-slate-800/50 border space-y-2">
-          <div class="font-bold text-emerald-400">一、匯出標準 16 欄位 CSV 與範本</div>
-          <p class="text-slate-400">產出標準 16 欄位 UTF-8 CSV（僅文字，不含照片），匯出時可選「存到本機」或「分享／寄信」，也可先下載範本查看格式。</p>
-          <div class="grid grid-cols-2 gap-2">
-            <button id="btn-export-csv" class="w-full py-2.5 rounded-xl btn-secondary font-bold">下載 CSV 備份</button>
-            <button id="btn-download-csv-template" class="w-full py-2.5 rounded-xl btn-secondary font-bold">下載 CSV 範本</button>
-          </div>
-        </div>
-
-        <div class="p-3 rounded-2xl bg-slate-800/50 border space-y-2.5">
-          <div class="font-bold text-cyan-400">二、匯入歷史 CSV</div>
-          <p class="text-slate-400">支援 UTF-8 / Big5 編碼與 16 欄位解析，自動略過重複紀錄並可依紀錄計算各帳戶餘額。</p>
-          <input type="file" id="inp-moze-csv" accept=".csv,text/csv" class="w-full p-2">
-          <div class="flex flex-col gap-1.5">
-            <label class="flex items-center gap-2"><input type="checkbox" id="chk-csv-import-tx" checked> <span>寫入全部交易明細至 Firestore（自動略過重複）</span></label>
-            <label class="flex items-center gap-2"><input type="checkbox" id="chk-csv-auto-cat" checked> <span>自動建立 CSV 中尚未存在的主類別與子類別</span></label>
-            <label class="flex items-center gap-2"><input type="checkbox" id="chk-csv-recalc-bal" checked> <span>依全部紀錄加總（含初始金額）更新當月帳戶餘額</span></label>
-          </div>
-          <div id="csv-preview-box" class="hidden p-2.5 rounded-xl bg-slate-900/60 border space-y-1.5"></div>
-          <div id="csv-progress-wrap" class="hidden p-2.5 rounded-xl bg-slate-900/60 border space-y-1.5">
-            <div class="flex justify-between text-xs font-bold">
-              <span id="csv-progress-label" class="text-cyan-400">準備匯入...</span>
-              <span id="csv-progress-pct" class="text-slate-300">0%</span>
-            </div>
-            <div class="w-full h-2.5 rounded-full bg-slate-700/60 overflow-hidden">
-              <div id="csv-progress-bar" class="h-full rounded-full transition-all duration-150" style="width:0%;background:linear-gradient(90deg,#528580,#5b8291)"></div>
-            </div>
-          </div>
-          <button id="btn-run-csv-import" disabled class="w-full py-2.5 rounded-xl btn-primary font-bold disabled:opacity-40">請先選擇 CSV 檔案</button>
+      <div class="p-3 rounded-2xl bg-slate-800/50 border space-y-2">
+        <div class="font-bold text-emerald-400">一、匯出標準 16 欄位 CSV 與範本</div>
+        <p class="text-slate-400">產出標準 16 欄位 UTF-8 CSV（僅文字，不含照片），匯出時可選「存到本機」或「分享／寄信」，也可先下載範本查看格式。</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-export-csv" class="w-full py-2.5 rounded-xl btn-secondary font-bold">下載 CSV 備份</button>
+          <button id="btn-download-csv-template" class="w-full py-2.5 rounded-xl btn-secondary font-bold">下載 CSV 範本</button>
         </div>
       </div>
-    </div>
 
-    <div id="wizard-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div class="modal-sheet w-full max-w-lg p-5 space-y-3 max-h-[92vh] overflow-y-auto text-xs">
-        <div class="flex justify-between items-center border-b pb-2.5">
-          <h3 class="text-base font-bold flex items-center gap-1.5"><i data-lucide="clipboard-check" class="w-4 h-4 text-purple-400"></i> 每月薪資與資產確認精靈</h3>
-          <button aria-label="關閉視窗" onclick="document.getElementById('wizard-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+      <div class="p-3 rounded-2xl bg-slate-800/50 border space-y-2.5">
+        <div class="font-bold text-cyan-400">二、匯入歷史 CSV（支援智慧重複偵測）</div>
+        <p class="text-slate-400">支援 UTF-8 / Big5 編碼與 16 欄位解析。完全相同的紀錄會自動略過；同日、同帳戶、同金額的疑似重複紀錄會跳出視窗供您確認。</p>
+        <input type="file" id="inp-moze-csv" accept=".csv,text/csv" class="w-full p-2">
+        <div class="flex flex-col gap-1.5">
+          <label class="flex items-center gap-2"><input type="checkbox" id="chk-csv-import-tx" checked> <span>寫入全部交易明細至 Firestore（智慧過濾重複）</span></label>
+          <label class="flex items-center gap-2"><input type="checkbox" id="chk-csv-auto-cat" checked> <span>自動建立 CSV 中尚未存在的主類別與子類別</span></label>
+          <label class="flex items-center gap-2"><input type="checkbox" id="chk-csv-recalc-bal" checked> <span>依全部紀錄加總（含初始金額）更新當月帳戶餘額</span></label>
         </div>
-        <div id="wizard-body" class="space-y-3"></div>
+        <div id="csv-preview-box" class="hidden p-2.5 rounded-xl bg-slate-900/60 border space-y-1.5"></div>
+        <div id="csv-progress-wrap" class="hidden p-2.5 rounded-xl bg-slate-900/60 border space-y-1.5">
+          <div class="flex justify-between text-xs font-bold">
+            <span id="csv-progress-label" class="text-cyan-400">準備匯入...</span>
+            <span id="csv-progress-pct" class="text-slate-300">0%</span>
+          </div>
+          <div class="w-full h-2.5 rounded-full bg-slate-700/60 overflow-hidden">
+            <div id="csv-progress-bar" class="h-full rounded-full transition-all duration-150" style="width:0%;background:linear-gradient(90deg,#528580,#5b8291)"></div>
+          </div>
+        </div>
+        <button id="btn-run-csv-import" disabled class="w-full py-2.5 rounded-xl btn-primary font-bold disabled:opacity-40">請先選擇 CSV 檔案</button>
       </div>
     </div>
+  </div>
+
+  <div id="wizard-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-sheet w-full max-w-lg p-5 space-y-3 max-h-[92vh] overflow-y-auto text-xs">
+      <div class="flex justify-between items-center border-b pb-2.5">
+        <h3 class="text-base font-bold flex items-center gap-1.5"><i data-lucide="clipboard-check" class="w-4 h-4 text-purple-400"></i> 每月薪資與資產確認精靈</h3>
+        <button aria-label="關閉視窗" onclick="document.getElementById('wizard-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="wizard-body" class="space-y-3"></div>
+    </div>
+  </div>
   `;
   document.body.appendChild(wrap);
   bindCsvEvents();
@@ -220,15 +220,118 @@ async function setCsvProgress(pct, labelText) {
   await yieldUI();
 }
 
+function normalizeDateSlash(d) {
+  const p = String(d || "").replace(/\//g, "-").trim().split("-");
+  if (p.length !== 3) return String(d || "").trim();
+  return `${p[0]}-${p[1].padStart(2, "0")}-${p[2].padStart(2, "0")}`;
+}
+
+function normTypeGroup(t) {
+  const s = String(t || "").trim();
+  if (s === "轉出" || s === "轉入" || s === "轉帳") return "轉帳";
+  return s || "支出";
+}
+
 function buildTxFingerprint(item) {
   return [
-    String(item.date || "").replace(/\//g, "-").trim(),
+    normalizeDateSlash(item.date),
     String(item.time || "").trim(),
     String(item.account || "").trim(),
-    String(item.type || "").trim(),
-    String(Math.abs(Number(item.amount || 0))),
+    normTypeGroup(item.type),
+    String(Math.round(Math.abs(Number(item.amount || 0)) * 100) / 100),
     String(item.name || "").trim()
   ].join("|");
+}
+
+// 智慧比對指紋：同日期 + 同帳戶 + 同類型 + 同金額（忽略時間分鐘差、名稱微調或標籤差異）
+function buildSmartDupKey(item) {
+  return [
+    normalizeDateSlash(item.date),
+    String(item.account || "").trim(),
+    normTypeGroup(item.type),
+    String(Math.round(Math.abs(Number(item.amount || 0)) * 100) / 100)
+  ].join("|");
+}
+
+// 跳出確認視窗讓使用者勾選疑似重複的 CSV 紀錄
+function askConfirmSuspectDuplicates(suspectPairs) {
+  return new Promise((resolve) => {
+    document.getElementById("csv-dup-confirm-modal")?.remove();
+    const wrap = document.createElement("div");
+    wrap.id = "csv-dup-confirm-modal";
+    wrap.setAttribute("role", "dialog");
+    wrap.setAttribute("aria-modal", "true");
+    wrap.className = "fixed inset-0 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4";
+    wrap.style.zIndex = "85";
+
+    wrap.innerHTML = `
+      <div class="modal-sheet w-full max-w-lg px-5 max-h-[90vh] text-xs">
+        <div class="flex justify-between items-center border-b">
+          <div>
+            <h3 class="text-base font-bold text-amber-400">偵測到 ${suspectPairs.length} 筆疑似重複紀錄</h3>
+            <p class="text-[11px] text-slate-400 mt-0.5">以下紀錄與既有明細「同日期、同帳戶、同金額」，預設為略過；若為同日兩筆不同消費，請勾選後匯入。</p>
+          </div>
+          <button type="button" id="dup-close-x" class="text-slate-400 p-1">✕</button>
+        </div>
+        <div class="modal-scroll-body space-y-2">
+          <div class="flex items-center justify-between gap-2 pb-1">
+            <span class="text-[11px] font-bold text-slate-300">勾選項目將會「一併匯入」，未勾選則「自動略過」：</span>
+            <div class="flex gap-1.5 shrink-0">
+              <button type="button" id="dup-check-all" class="px-2 py-1 rounded-lg btn-secondary text-[11px] font-bold">全選匯入</button>
+              <button type="button" id="dup-uncheck-all" class="px-2 py-1 rounded-lg btn-secondary text-[11px] font-bold">全部略過</button>
+            </div>
+          </div>
+          ${suspectPairs.map((pair, idx) => {
+            const inc = pair.incoming;
+            const ex = pair.existing;
+            const incMeta = [inc.mainCat, inc.subCat, inc.time, inc.tags, inc.note].filter(Boolean).join(" · ");
+            const exMeta = [ex.mainCat, ex.subCat, ex.time, ex.tags, ex.note].filter(Boolean).join(" · ");
+            return `
+              <label class="block p-2.5 rounded-xl border border-amber-500/30 bg-slate-800/50 space-y-1.5 cursor-pointer">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <input type="checkbox" class="csv-dup-chk" data-didx="${idx}">
+                    <span class="font-bold text-sm truncate">${escHtml(inc.name || inc.subCat || inc.mainCat || inc.type)}</span>
+                  </div>
+                  <span class="font-extrabold text-rose-400 shrink-0">${escHtml(inc.currency || "TWD")} ${Math.abs(Number(inc.amount || 0)).toLocaleString()}</span>
+                </div>
+                <div class="pl-5 space-y-1 text-[11px]">
+                  <div class="text-cyan-400">• CSV 匯入：${escHtml(inc.date)} · ${escHtml(inc.account)}${incMeta ? " · " + escHtml(incMeta) : ""}</div>
+                  <div class="text-slate-400">• 雲端既有：${escHtml(ex.date)} · ${escHtml(ex.name || ex.subCat || "")}${exMeta ? " · " + escHtml(exMeta) : ""}</div>
+                </div>
+              </label>
+            `;
+          }).join("")}
+        </div>
+        <div class="modal-sticky-foot grid grid-cols-2 gap-2">
+          <button type="button" id="dup-cancel-btn" class="py-2.5 rounded-xl btn-secondary font-bold">全部略過並繼續</button>
+          <button type="button" id="dup-confirm-btn" class="py-2.5 rounded-xl btn-primary font-bold">確認套用勾選結果</button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(wrap);
+    const finish = (chosenList) => {
+      wrap.remove();
+      resolve(chosenList);
+    };
+    wrap.querySelector("#dup-check-all").onclick = () => {
+      wrap.querySelectorAll(".csv-dup-chk").forEach(c => { c.checked = true; });
+    };
+    wrap.querySelector("#dup-uncheck-all").onclick = () => {
+      wrap.querySelectorAll(".csv-dup-chk").forEach(c => { c.checked = false; });
+    };
+    wrap.querySelector("#dup-close-x").onclick = () => finish([]);
+    wrap.querySelector("#dup-cancel-btn").onclick = () => finish([]);
+    wrap.querySelector("#dup-confirm-btn").onclick = () => {
+      const selected = [];
+      wrap.querySelectorAll(".csv-dup-chk:checked").forEach(c => {
+        const idx = parseInt(c.dataset.didx, 10);
+        if (suspectPairs[idx]) selected.push(suspectPairs[idx].incoming);
+      });
+      finish(selected);
+    };
+  });
 }
 
 async function loadNotifyRules(uid) {
@@ -629,30 +732,54 @@ function bindCsvEvents() {
 
       let addedCount = 0, skippedCount = 0;
       if (document.getElementById("chk-csv-import-tx").checked) {
-        await setCsvProgress(15, "正在建立重複比對索引...");
-        const existingKeys = new Set();
+        await setCsvProgress(15, "正在建立智慧重複比對索引...");
+        const exactKeys = new Set();
+        const smartMap = new Map();
         const existingList = state.personalTx || [];
         for (let i = 0; i < existingList.length; i++) {
-          existingKeys.add(buildTxFingerprint(existingList[i]));
+          const ex = existingList[i];
+          exactKeys.add(buildTxFingerprint(ex));
+          const sk = buildSmartDupKey(ex);
+          if (!smartMap.has(sk)) smartMap.set(sk, ex);
           if (i % 2500 === 2499) await yieldUI();
         }
 
         const txToWrite = [];
+        const suspectPairs = [];
+        const seenBatchSmart = new Map();
+
         for (let i = 0; i < parsedCsvRecords.length; i++) {
           const r = parsedCsvRecords[i];
           if (r.type !== "初始金額") {
             const fp = buildTxFingerprint(r);
-            if (existingKeys.has(fp)) {
+            const sk = buildSmartDupKey(r);
+            const itemWithMeta = { ...r, importKey: fp, updatedAt: new Date().toISOString() };
+
+            if (exactKeys.has(fp)) {
               skippedCount += 1;
+            } else if (smartMap.has(sk)) {
+              // 與既有雲端紀錄「同日＋同帳戶＋同類型＋同金額」但時間/名稱/標籤不同 -> 列入疑似重複待確認
+              suspectPairs.push({ incoming: itemWithMeta, existing: smartMap.get(sk) });
+            } else if (seenBatchSmart.has(sk)) {
+              // 同份 CSV 檔案內有兩筆同日同帳戶同金額 -> 列入疑似重複待確認
+              suspectPairs.push({ incoming: itemWithMeta, existing: seenBatchSmart.get(sk) });
             } else {
-              existingKeys.add(fp);
-              txToWrite.push({ ...r, importKey: fp, updatedAt: new Date().toISOString() });
+              exactKeys.add(fp);
+              seenBatchSmart.set(sk, itemWithMeta);
+              txToWrite.push(itemWithMeta);
             }
           }
           if (i % 2500 === 2499) {
             const scanPct = 15 + ((i + 1) / parsedCsvRecords.length) * 10;
-            await setCsvProgress(scanPct, `正在比對重複紀錄（${i + 1} / ${parsedCsvRecords.length}）...`);
+            await setCsvProgress(scanPct, `正在智慧比對重複紀錄（${i + 1} / ${parsedCsvRecords.length}）...`);
           }
+        }
+
+        if (suspectPairs.length > 0) {
+          await setCsvProgress(24, `發現 ${suspectPairs.length} 筆疑似重複紀錄，等待確認...`);
+          const userApproved = await askConfirmSuspectDuplicates(suspectPairs);
+          userApproved.forEach(item => txToWrite.push(item));
+          skippedCount += (suspectPairs.length - userApproved.length);
         }
 
         const total = txToWrite.length;
@@ -841,8 +968,8 @@ function openSettlementWizard() {
         ${skippedDup
           ? `本月已產生過 ${escHtml(marker)} 流水，已自動略過重複寫入。`
           : (createdSummary.length
-              ? `已寫入「明細（${escHtml(todayStr)}）」並同步更新「資產」餘額：<br>` + createdSummary.map(x => `• ${escHtml(x)}`).join("<br>")
-              : `已完成確認（未產生流水項目）。`)}
+            ? `已寫入「明細（${escHtml(todayStr)}）」並同步更新「資產」餘額：<br>` + createdSummary.map(x => `• ${escHtml(x)}`).join("<br>")
+            : `已完成確認（未產生流水項目）。`)}
       </div>
       <div class="grid grid-cols-2 gap-2 pt-1">
         <button type="button" id="wiz-goto-ledger" class="py-2 rounded-xl btn-primary font-bold">前往明細查看</button>
@@ -1168,7 +1295,6 @@ function matchInvoices(invoices, txList) {
   const used = new Set(), matched = [], unmatched = [];
   const rest = [];
 
-  // 1. 優先收集所有已綁定同一張發票號碼的記帳（支援 1 張發票對多筆記帳）
   invoices.forEach(inv => {
     if (inv.no) {
       const boundList = cand.filter(x => x.invoiceNo === inv.no && !used.has(x.id));
@@ -1182,7 +1308,6 @@ function matchInvoices(invoices, txList) {
     rest.push(inv);
   });
 
-  // 2. 尚未綁定發票號碼者，依「同日 + 金額完全相符」自動預配（仍保留多筆候選與解綁功能）
   rest.sort((a, b) => a.date.localeCompare(b.date)).forEach(inv => {
     const best = cand.find(t => !used.has(t.id) && !t.invoiceNo
       && Math.abs(Math.abs(Number(t.amount || 0)) - inv.amount) <= 0.5
@@ -1197,7 +1322,6 @@ function matchInvoices(invoices, txList) {
   return { matched, unmatched };
 }
 
-// 找出同一天（或前後 1 天金額相符）尚未綁定其他發票的候選記帳（最多 12 筆供勾選組合）
 function findInvoiceCandidates(inv, txList, usedIds) {
   const out = [];
   txList.forEach(t => {
@@ -1315,13 +1439,13 @@ function openInvoiceModal() {
                   const amt = Math.abs(Number(tx.amount || 0));
                   const catLabel = [tx.mainCat, tx.subCat].filter(Boolean).join("-");
                   return `
-                  <label class="w-full px-2 py-1.5 rounded-lg btn-secondary flex items-center justify-between gap-2 cursor-pointer">
-                    <span class="flex items-center gap-2 min-w-0">
-                      <input type="checkbox" class="inv-cand-chk" data-inv="${i}" data-cand="${j}" data-amt="${amt}">
-                      <span class="truncate">${e(tx.name || tx.subCat || tx.mainCat || "")}${catLabel ? ` <span class="text-slate-400">(${e(catLabel)})</span>` : ""} · ${e(String(tx.date))}</span>
-                    </span>
-                    <span class="shrink-0 font-bold ${Math.abs(amt - inv.amount) <= 0.5 ? "text-emerald-400" : ""}">NT$ ${fmt(amt)}</span>
-                  </label>`;
+                    <label class="w-full px-2 py-1.5 rounded-lg btn-secondary flex items-center justify-between gap-2 cursor-pointer">
+                      <span class="flex items-center gap-2 min-w-0">
+                        <input type="checkbox" class="inv-cand-chk" data-inv="${i}" data-cand="${j}" data-amt="${amt}">
+                        <span class="truncate">${e(tx.name || tx.subCat || tx.mainCat || "")}${catLabel ? ` <span class="text-slate-400">(${e(catLabel)})</span>` : ""} · ${e(String(tx.date))}</span>
+                      </span>
+                      <span class="shrink-0 font-bold ${Math.abs(amt - inv.amount) <= 0.5 ? "text-emerald-400" : ""}">NT$ ${fmt(amt)}</span>
+                    </label>`;
                 }).join("")}
                 <div class="flex items-center justify-between gap-2 pt-1">
                   <span id="inv-sel-sum-${i}" class="text-[11px] text-slate-400">已選 0 筆（目標 NT$ ${fmt(inv.amount)}）</span>
@@ -1341,45 +1465,44 @@ function openInvoiceModal() {
           const diffAmt = Math.round(x.boundSum - x.inv.amount);
           const extraCands = x.inv.no ? findInvoiceCandidates(x.inv, list || [], usedIds) : [];
           return `
-          <div class="py-1.5 border-b last:border-0 space-y-1">
-            <div class="flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="font-semibold truncate">${e(x.inv.store || x.tx.name || "發票")} · 發票 NT$ ${fmt(x.inv.amount)}</div>
-                <div class="text-slate-400">${e(x.inv.date)} ${e(x.inv.no)} · <span class="text-emerald-400 font-semibold">${e(x.how)}</span>${Math.abs(diffAmt) > 0.5 ? ` <span class="text-amber-400">（已對上 NT$ ${fmt(x.boundSum)}，差 ${diffAmt > 0 ? "+" : ""}${fmt(diffAmt)}）</span>` : ""}</div>
+            <div class="py-1.5 border-b last:border-0 space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="font-semibold truncate">${e(x.inv.store || x.tx.name || "發票")} · 發票 NT$ ${fmt(x.inv.amount)}</div>
+                  <div class="text-slate-400">${e(x.inv.date)} ${e(x.inv.no)} · <span class="text-emerald-400 font-semibold">${e(x.how)}</span>${Math.abs(diffAmt) > 0.5 ? ` <span class="text-amber-400">（已對上 NT$ ${fmt(x.boundSum)}，差 ${diffAmt > 0 ? "+" : ""}${fmt(diffAmt)}）</span>` : ""}</div>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  ${canBind ? `<button data-bind-one="${idx}" class="px-2 py-1 rounded-lg btn-secondary font-bold">綁定</button>` : ""}
+                </div>
               </div>
-              <div class="flex items-center gap-1 shrink-0">
-                ${canBind ? `<button data-bind-one="${idx}" class="px-2 py-1 rounded-lg btn-secondary font-bold">綁定</button>` : ""}
+              <div class="pl-2 space-y-1">
+                ${x.txs.map(t => {
+                  const catLabel = [t.mainCat, t.subCat].filter(Boolean).join("-");
+                  return `
+                    <div class="flex items-center justify-between gap-2 text-[11px] py-0.5 px-2 rounded bg-slate-900/30">
+                      <span class="truncate">• ${e(t.name || t.subCat || t.mainCat || "")}${catLabel ? `（${e(catLabel)}）` : ""} · NT$ ${fmt(Math.abs(Number(t.amount || 0)))}</span>
+                      <button type="button" data-unbind-tx="${e(t.id)}" data-unbind-no="${e(x.inv.no)}" class="shrink-0 text-rose-400 font-bold px-1.5 py-0.5">解除綁定</button>
+                    </div>`;
+                }).join("")}
+                ${extraCands.length ? `
+                  <details class="pt-0.5">
+                    <summary class="text-[11px] text-cyan-400 cursor-pointer font-semibold">＋ 追加綁定同日其他筆記帳（${extraCands.length} 筆可選）</summary>
+                    <div class="space-y-1 pt-1">
+                      ${extraCands.map(et => {
+                        const catLabel = [et.mainCat, et.subCat].filter(Boolean).join("-");
+                        return `<button type="button" data-append-match="${idx}" data-append-tx="${e(et.id)}" class="w-full text-left px-2 py-1 rounded-lg btn-secondary flex items-center justify-between gap-2 text-[11px]">
+                          <span class="truncate">+ ${e(et.name || et.subCat || et.mainCat || "")}${catLabel ? `（${e(catLabel)}）` : ""}</span>
+                          <span class="shrink-0 font-bold">NT$ ${fmt(Math.abs(Number(et.amount || 0)))}</span>
+                        </button>`;
+                      }).join("")}
+                    </div>
+                  </details>
+                ` : ""}
               </div>
-            </div>
-            <div class="pl-2 space-y-1">
-              ${x.txs.map(t => {
-                const catLabel = [t.mainCat, t.subCat].filter(Boolean).join("-");
-                return `
-                <div class="flex items-center justify-between gap-2 text-[11px] py-0.5 px-2 rounded bg-slate-900/30">
-                  <span class="truncate">• ${e(t.name || t.subCat || t.mainCat || "")}${catLabel ? `（${e(catLabel)}）` : ""} · NT$ ${fmt(Math.abs(Number(t.amount || 0)))}</span>
-                  <button type="button" data-unbind-tx="${e(t.id)}" data-unbind-no="${e(x.inv.no)}" class="shrink-0 text-rose-400 font-bold px-1.5 py-0.5">解除綁定</button>
-                </div>`;
-              }).join("")}
-              ${extraCands.length ? `
-                <details class="pt-0.5">
-                  <summary class="text-[11px] text-cyan-400 cursor-pointer font-semibold">＋ 追加綁定同日其他筆記帳（${extraCands.length} 筆可選）</summary>
-                  <div class="space-y-1 pt-1">
-                    ${extraCands.map(et => {
-                      const catLabel = [et.mainCat, et.subCat].filter(Boolean).join("-");
-                      return `<button type="button" data-append-match="${idx}" data-append-tx="${e(et.id)}" class="w-full text-left px-2 py-1 rounded-lg btn-secondary flex items-center justify-between gap-2 text-[11px]">
-                        <span class="truncate">+ ${e(et.name || et.subCat || et.mainCat || "")}${catLabel ? `（${e(catLabel)}）` : ""}</span>
-                        <span class="shrink-0 font-bold">NT$ ${fmt(Math.abs(Number(et.amount || 0)))}</span>
-                      </button>`;
-                    }).join("")}
-                  </div>
-                </details>
-              ` : ""}
-            </div>
-          </div>`;
+            </div>`;
         }).join("") || `<div class="text-slate-400">沒有對上的項目</div>`}
       </div>`;
 
-    // 勾選候選記帳時即時計算加總金額
     resEl.querySelectorAll(".inv-cand-chk").forEach(chk => {
       chk.addEventListener("change", () => {
         const invIdx = parseInt(chk.dataset.inv, 10);
