@@ -2801,13 +2801,65 @@
       return "單次 · 不限日期";
     }
 
-    // ===== 持久化「復原剛刪除的帳戶」快捷提示列 =====
+    // ===== 持久化「復原剛刪除的帳戶」與「救回歷史明細中的遺失帳戶（如悠遊卡）」 =====
+    function findOrphanTxAccounts() {
+      const existingNames = new Set((globalData?.assets?.accounts || []).map(a => String(a.name || "").trim()));
+      const counts = new Map();
+      const scan = (list) => (list || []).forEach(t => {
+        [t?.account, t?.toAccount].forEach(n => {
+          const name = String(n || "").trim();
+          if (!name || existingNames.has(name) || (hiddenAccounts || []).includes(name)) return;
+          counts.set(name, (counts.get(name) || 0) + 1);
+        });
+      });
+      scan(personalTx);
+      scan(sharedTx);
+      return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+    }
+
+    async function recreateAccountFromHistory(name, forceCategory = "") {
+      if (!name || !currentUser) return;
+      if (!globalData?.assets) globalData = { assets: { months: [getCurrentRocMonthLabel()], accounts: [] }, salary: {} };
+      if (!Array.isArray(globalData.assets.accounts)) globalData.assets.accounts = [];
+      if (globalData.assets.accounts.some(a => a.name === name)) {
+        window.showToast(`帳戶「${name}」已經存在於總覽中`);
+        return;
+      }
+      const cat = forceCategory || (/悠遊卡|一卡通|icash|愛金卡/i.test(name) ? "電子票證" : (/卡$/.test(name) ? "信用卡" : (/LINE\s?PAY|街口|全支付|支付/i.test(name) ? "電子支付" : (/現金/.test(name) ? "現金" : "銀行"))));
+      const cur = detectAccountCurrency(name);
+      const len = (globalData.assets.months || []).length || 1;
+      globalData.assets.accounts.push({ category: cat, name, currency: cur, values: Array(len).fill(0) });
+      await saveOverviewCloud();
+      renderAll();
+      window.showToast(`已救回帳戶「${name}」（歸類為${cat}），原有記帳明細與餘額已自動重新連動！`);
+    }
+
     function syncDeletedAccountBanner() {
       const banner = document.getElementById("undo-deleted-acc-banner");
       const txtEl = document.getElementById("txt-undo-deleted-acc");
+      const undoBtn = document.getElementById("btn-undo-deleted-acc");
       if (!banner || !txtEl) return;
+
       if (lastDeletedAccountSnapshot && lastDeletedAccountSnapshot.account) {
         txtEl.textContent = `剛刪除了帳戶「${lastDeletedAccountSnapshot.account.name}」`;
+        if (undoBtn) {
+          undoBtn.textContent = "復原帳戶";
+          undoBtn.dataset.mode = "snapshot";
+        }
+        banner.classList.remove("hidden");
+        return;
+      }
+
+      // 若沒有剛刪除暫存，自動檢查明細裡是否有「已刪除但仍有記帳紀錄」的帳戶（例如悠遊卡）
+      const orphans = findOrphanTxAccounts();
+      if (orphans.length > 0) {
+        const [orphanName, txCnt] = orphans[0];
+        txtEl.textContent = `偵測到已移除帳戶「${orphanName}」（尚有 ${txCnt} 筆明細）`;
+        if (undoBtn) {
+          undoBtn.textContent = `救回「${orphanName}」`;
+          undoBtn.dataset.mode = "orphan";
+          undoBtn.dataset.orphanName = orphanName;
+        }
         banner.classList.remove("hidden");
       } else {
         banner.classList.add("hidden");
@@ -2815,6 +2867,11 @@
     }
 
     async function restoreLastDeletedAccount() {
+      const undoBtn = document.getElementById("btn-undo-deleted-acc");
+      if (undoBtn?.dataset.mode === "orphan" && undoBtn.dataset.orphanName) {
+        await recreateAccountFromHistory(undoBtn.dataset.orphanName);
+        return;
+      }
       if (!lastDeletedAccountSnapshot || !lastDeletedAccountSnapshot.account) return;
       const { account, index } = lastDeletedAccountSnapshot;
       if (!Array.isArray(globalData?.assets?.accounts)) globalData.assets.accounts = [];
@@ -2824,7 +2881,7 @@
       }
       try {
         await saveOverviewCloud();
-        lastDeletedAccountSnapshot = null;
+        setLastDeletedAccountSnapshot(null);
         syncDeletedAccountBanner();
         if (!document.getElementById("accounts-modal")?.classList.contains("hidden")) {
           buildAccountsEditor();
@@ -2838,8 +2895,8 @@
 
     document.getElementById("btn-undo-deleted-acc")?.addEventListener("click", restoreLastDeletedAccount);
     document.getElementById("btn-dismiss-undo-acc")?.addEventListener("click", () => {
-      lastDeletedAccountSnapshot = null;
-      syncDeletedAccountBanner();
+      setLastDeletedAccountSnapshot(null);
+      document.getElementById("undo-deleted-acc-banner")?.classList.add("hidden");
     });
 
     function renderAll() {
@@ -3406,7 +3463,7 @@
       if (!confirm(msg)) return false;
       const removed = JSON.parse(JSON.stringify(list[idx]));
       list.splice(idx, 1);
-      lastDeletedAccountSnapshot = { account: removed, index: idx };
+      setLastDeletedAccountSnapshot({ account: removed, index: idx });
       try {
         await saveOverviewCloud();
         renderAll();
@@ -3414,7 +3471,7 @@
         return true;
       } catch (err) {
         list.splice(Math.min(idx, list.length), 0, removed);
-        lastDeletedAccountSnapshot = null;
+        setLastDeletedAccountSnapshot(null);
         renderAll();
         window.showToast("刪除帳戶失敗：" + ((err && err.message) || "請檢查網路或權限"), true);
         return false;
@@ -4728,8 +4785,8 @@
       }, true);
     })();
   </script>
-  <script type="module" src="./stage3-addons.js?v=27"></script>
-  <script type="module" src="./quick-entry.js?v=27"></script>
+  <script type="module" src="./stage3-addons.js?v=28"></script>
+  <script type="module" src="./quick-entry.js?v=28"></script>
   <script type="module" src="./features.js?v=5"></script>
 </body>
 </html>

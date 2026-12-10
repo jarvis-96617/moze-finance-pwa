@@ -223,7 +223,17 @@ async function setCsvProgress(pct, labelText) {
 function normalizeDateSlash(d) {
   const p = String(d || "").replace(/\//g, "-").trim().split("-");
   if (p.length !== 3) return String(d || "").trim();
-  return `${p[0]}-${p[1].padStart(2, "0")}-${p[2].padStart(2, "0")}`;
+  let y = parseInt(p[0], 10);
+  if (!isNaN(y) && y < 1911) y += 1911;
+  return `${y || p[0]}-${p[1].padStart(2, "0")}-${p[2].padStart(2, "0")}`;
+}
+
+function normAccName(acc) {
+  // 統一帳戶比對（忽略括號、橫線與空白差異，並做常見別名正規化）
+  return String(acc || "")
+    .replace(/[\s\-_()（）]/g, "")
+    .replace(/銀行/g, "")
+    .toLowerCase();
 }
 
 function normTypeGroup(t) {
@@ -243,12 +253,20 @@ function buildTxFingerprint(item) {
   ].join("|");
 }
 
-// 智慧比對指紋：同日期 + 同帳戶 + 同類型 + 同金額（忽略時間分鐘差、名稱微調或標籤差異）
+// 智慧比對指紋 1（含帳戶）：同日期 + 正規化帳戶 + 同類型 + 同金額
 function buildSmartDupKey(item) {
   return [
     normalizeDateSlash(item.date),
-    String(item.account || "").trim(),
+    normAccName(item.account),
     normTypeGroup(item.type),
+    String(Math.round(Math.abs(Number(item.amount || 0)) * 100) / 100)
+  ].join("|");
+}
+
+// 智慧比對指紋 2（跨帳戶/轉帳對應）：同日期 + 同金額（用於抓出 MOZE 轉出/轉入拆兩筆或帳戶名稱微調的重複）
+function buildDateAmtKey(item) {
+  return [
+    normalizeDateSlash(item.date),
     String(Math.round(Math.abs(Number(item.amount || 0)) * 100) / 100)
   ].join("|");
 }
@@ -735,43 +753,84 @@ function bindCsvEvents() {
         await setCsvProgress(15, "正在建立智慧重複比對索引...");
         const exactKeys = new Set();
         const smartMap = new Map();
+        const dateAmtMap = new Map();
         const existingList = state.personalTx || [];
         for (let i = 0; i < existingList.length; i++) {
           const ex = existingList[i];
           exactKeys.add(buildTxFingerprint(ex));
           const sk = buildSmartDupKey(ex);
           if (!smartMap.has(sk)) smartMap.set(sk, ex);
+          const dak = buildDateAmtKey(ex);
+          if (!dateAmtMap.has(dak)) dateAmtMap.set(dak, ex);
           if (i % 2500 === 2499) await yieldUI();
+        }
+
+        // 先將 MOZE CSV 內同一時間戳記、同金額的「轉出 + 轉入」兩列自動合併為單筆「轉帳」，避免重複計算
+        const mergedCsvRecords = [];
+        const usedTransferIdx = new Set();
+        for (let i = 0; i < parsedCsvRecords.length; i++) {
+          if (usedTransferIdx.has(i)) continue;
+          const r = parsedCsvRecords[i];
+          if (r.type === "轉出" || r.type === "轉入") {
+            const pairIdx = parsedCsvRecords.findIndex((other, j) =>
+              j > i &&
+              !usedTransferIdx.has(j) &&
+              ((r.type === "轉出" && other.type === "轉入") || (r.type === "轉入" && other.type === "轉出")) &&
+              normalizeDateSlash(r.date) === normalizeDateSlash(other.date) &&
+              Math.abs(Number(r.amount || 0) - Number(other.amount || 0)) < 0.01 &&
+              r.account !== other.account
+            );
+            if (pairIdx >= 0) {
+              usedTransferIdx.add(pairIdx);
+              const outRec = r.type === "轉出" ? r : parsedCsvRecords[pairIdx];
+              const inRec = r.type === "轉入" ? r : parsedCsvRecords[pairIdx];
+              mergedCsvRecords.push({
+                ...outRec,
+                type: "轉帳",
+                account: outRec.account,
+                toAccount: inRec.account,
+                fee: (Number(outRec.fee) || 0) + (Number(inRec.fee) || 0),
+                name: outRec.name || inRec.name || `${outRec.account}→${inRec.account}`
+              });
+              continue;
+            }
+          }
+          mergedCsvRecords.push(r);
         }
 
         const txToWrite = [];
         const suspectPairs = [];
         const seenBatchSmart = new Map();
+        const seenBatchDateAmt = new Map();
 
-        for (let i = 0; i < parsedCsvRecords.length; i++) {
-          const r = parsedCsvRecords[i];
+        for (let i = 0; i < mergedCsvRecords.length; i++) {
+          const r = mergedCsvRecords[i];
           if (r.type !== "初始金額") {
             const fp = buildTxFingerprint(r);
             const sk = buildSmartDupKey(r);
+            const dak = buildDateAmtKey(r);
             const itemWithMeta = { ...r, importKey: fp, updatedAt: new Date().toISOString() };
 
             if (exactKeys.has(fp)) {
               skippedCount += 1;
             } else if (smartMap.has(sk)) {
-              // 與既有雲端紀錄「同日＋同帳戶＋同類型＋同金額」但時間/名稱/標籤不同 -> 列入疑似重複待確認
-              suspectPairs.push({ incoming: itemWithMeta, existing: smartMap.get(sk) });
+              suspectPairs.push({ incoming: itemWithMeta, existing: smartMap.get(sk), reason: "同日・同帳戶・同金額" });
             } else if (seenBatchSmart.has(sk)) {
-              // 同份 CSV 檔案內有兩筆同日同帳戶同金額 -> 列入疑似重複待確認
-              suspectPairs.push({ incoming: itemWithMeta, existing: seenBatchSmart.get(sk) });
+              suspectPairs.push({ incoming: itemWithMeta, existing: seenBatchSmart.get(sk), reason: "同份 CSV 內同日・同帳戶・同金額" });
+            } else if (dateAmtMap.has(dak) && (normTypeGroup(r.type) === "轉帳" || normTypeGroup(dateAmtMap.get(dak).type) === "轉帳")) {
+              suspectPairs.push({ incoming: itemWithMeta, existing: dateAmtMap.get(dak), reason: "同日・同金額轉帳紀錄（帳戶名稱可能略有不同）" });
+            } else if (seenBatchDateAmt.has(dak) && (normTypeGroup(r.type) === "轉帳" || normTypeGroup(seenBatchDateAmt.get(dak).type) === "轉帳")) {
+              suspectPairs.push({ incoming: itemWithMeta, existing: seenBatchDateAmt.get(dak), reason: "同份 CSV 內同日・同金額轉帳" });
             } else {
               exactKeys.add(fp);
               seenBatchSmart.set(sk, itemWithMeta);
+              seenBatchDateAmt.set(dak, itemWithMeta);
               txToWrite.push(itemWithMeta);
             }
           }
           if (i % 2500 === 2499) {
-            const scanPct = 15 + ((i + 1) / parsedCsvRecords.length) * 10;
-            await setCsvProgress(scanPct, `正在智慧比對重複紀錄（${i + 1} / ${parsedCsvRecords.length}）...`);
+            const scanPct = 15 + ((i + 1) / mergedCsvRecords.length) * 10;
+            await setCsvProgress(scanPct, `正在智慧比對重複紀錄（${i + 1} / ${mergedCsvRecords.length}）...`);
           }
         }
 
