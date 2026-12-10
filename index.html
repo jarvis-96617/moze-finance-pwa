@@ -356,7 +356,7 @@
       touch-action: pan-y;
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=21">
+  <link rel="stylesheet" href="modern-theme.css?v=22">
   <link rel="stylesheet" href="themes.css?v=3">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
@@ -1267,8 +1267,14 @@
   <div id="accounts-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="modal-sheet w-full max-w-md px-5 max-h-[90vh]">
       <div class="flex justify-between items-center border-b">
-        <h3 class="text-base font-bold" id="accounts-modal-title">編輯各帳戶金額</h3>
-        <button aria-label="關閉視窗" onclick="document.getElementById('accounts-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+        <div>
+          <h3 class="text-base font-bold" id="accounts-modal-title">編輯各帳戶金額</h3>
+          <div class="text-[10px] text-slate-400">按住左側「≡」可上下拖曳排序 · 可合併重複帳戶</div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="btn-open-merge-accounts" class="text-xs btn-secondary px-2.5 py-1 rounded-lg font-bold text-cyan-400">合併帳戶</button>
+          <button aria-label="關閉視窗" onclick="document.getElementById('accounts-modal').classList.add('hidden')" class="text-slate-400 p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
       </div>
       <div id="modal-accounts-inputs" class="modal-scroll-body space-y-2.5 text-xs"></div>
       <div class="modal-sticky-foot">
@@ -3487,6 +3493,31 @@
       if (n) await deleteAccountByName(n);
     });
 
+    function syncEditorInputsToMemory() {
+      const mIdx = parseInt(selectMonth.value || "0", 10);
+      document.querySelectorAll("#modal-accounts-inputs .acc-edit-inp").forEach(inp => {
+        const acc = (globalData.assets.accounts || []).find(a => a.name === inp.dataset.acc);
+        if (acc && inp.value !== "") acc.values[mIdx] = parseFloat(inp.value) || 0;
+      });
+      document.querySelectorAll("#modal-accounts-inputs .acc-cur-sel").forEach(sel => {
+        const acc = (globalData.assets.accounts || []).find(a => a.name === sel.dataset.acccur);
+        if (acc) acc.currency = sel.value;
+      });
+    }
+
+    function applyDomOrderToAccounts() {
+      const box = document.getElementById("modal-accounts-inputs");
+      if (!box || !Array.isArray(globalData?.assets?.accounts)) return;
+      const orderedNames = Array.from(box.querySelectorAll(".acc-sort-row")).map(el => el.dataset.accname);
+      if (!orderedNames.length) return;
+      const all = globalData.assets.accounts;
+      const map = new Map(all.map(a => [a.name, a]));
+      const nextList = [];
+      orderedNames.forEach(n => { if (map.has(n)) { nextList.push(map.get(n)); map.delete(n); } });
+      map.forEach(rem => nextList.push(rem));
+      globalData.assets.accounts = nextList;
+    }
+
     function buildAccountsEditor() {
       const mIdx = parseInt(selectMonth.value || "0", 10);
       const monthStr = selectMonth.options[mIdx]?.text || "";
@@ -3505,8 +3536,9 @@
             : `<div class="text-[10px] text-amber-400 mt-0.5">建議由「持股管理」維護以自動連動現值與成本</div>`)
           : "";
         box.innerHTML += `
-          <div class="py-1 ${isSec ? "px-2 rounded-xl border border-amber-500/30 bg-amber-500/5" : ""}">
-            <div class="flex justify-between items-center gap-2">
+          <div data-accname="${window.esc(acc.name)}" class="acc-sort-row py-1.5 px-1.5 rounded-xl transition-transform ${isSec ? "border border-amber-500/30 bg-amber-500/5" : "bg-slate-800/30"}">
+            <div class="flex justify-between items-center gap-1.5">
+              <button type="button" aria-label="上下拖曳排序" class="acc-drag-handle shrink-0 px-1.5 py-2 text-slate-400 cursor-grab active:cursor-grabbing select-none font-extrabold text-sm" style="touch-action:none">≡</button>
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5 min-w-0">
                   <label class="truncate font-medium ${isSec ? "text-amber-400 font-bold" : ""}">${window.esc(acc.name)}</label>
@@ -3516,13 +3548,227 @@
                 </div>
                 ${secHintHtml}
               </div>
-              <input type="number" inputmode="decimal" step="any" data-acc="${window.esc(acc.name)}" value="${acc.values?.[mIdx] ?? 0}" class="acc-edit-inp w-24 p-1.5 text-right shrink-0">
-              <button type="button" data-delacc="${window.esc(acc.name)}" class="del-acc shrink-0 px-2.5 py-1 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-400 font-bold">刪除</button>
+              <input type="number" inputmode="decimal" step="any" data-acc="${window.esc(acc.name)}" value="${acc.values?.[mIdx] ?? 0}" class="acc-edit-inp w-20 p-1.5 text-right shrink-0">
+              <button type="button" data-delacc="${window.esc(acc.name)}" class="del-acc shrink-0 px-2 py-1 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-400 font-bold">刪除</button>
             </div>
           </div>`;
       });
       if (!box.innerHTML) box.innerHTML = `<div class="text-slate-400 text-center py-3">尚未建立任何帳戶</div>`;
     }
+
+    // 支援手機觸控與滑鼠上下拖曳排序帳戶
+    (function bindAccountsDragSort() {
+      const box = document.getElementById("modal-accounts-inputs");
+      if (!box) return;
+      let dragRow = null;
+      box.addEventListener("pointerdown", (e) => {
+        const handle = e.target.closest(".acc-drag-handle");
+        if (!handle) return;
+        const row = handle.closest(".acc-sort-row");
+        if (!row) return;
+        e.preventDefault();
+        dragRow = row;
+        row.style.opacity = "0.75";
+        row.style.outline = "2px solid var(--accent)";
+        try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      box.addEventListener("pointermove", (e) => {
+        if (!dragRow) return;
+        e.preventDefault();
+        const y = e.clientY;
+        const siblings = Array.from(box.querySelectorAll(".acc-sort-row")).filter(r => r !== dragRow);
+        for (const sib of siblings) {
+          const rect = sib.getBoundingClientRect();
+          const midY = rect.top + rect.height / 2;
+          if (y < midY) {
+            if (sib.previousElementSibling !== dragRow) box.insertBefore(dragRow, sib);
+            return;
+          }
+        }
+        if (box.lastElementChild !== dragRow) box.appendChild(dragRow);
+      });
+      const endDrag = () => {
+        if (!dragRow) return;
+        dragRow.style.opacity = "";
+        dragRow.style.outline = "";
+        dragRow = null;
+        syncEditorInputsToMemory();
+        applyDomOrderToAccounts();
+        if (window.haptic) window.haptic(8);
+      };
+      box.addEventListener("pointerup", endDrag);
+      box.addEventListener("pointercancel", endDrag);
+    })();
+
+    // ===== 合併重複帳戶（將來源帳戶的所有交易明細、轉入帳戶、月快照與預設配對一併併入目標帳戶） =====
+    async function openMergeAccountsSheet() {
+      document.getElementById("merge-accounts-modal")?.remove();
+      const visibleAccs = (globalData?.assets?.accounts || []).filter(a => !hiddenAccounts.includes(a.name) && !["股票代號", "股票名", "現值"].includes(a.name) && !a.name.includes(".TW"));
+      if (visibleAccs.length < 2) {
+        return window.showToast("至少需要 2 個帳戶才能進行合併", true);
+      }
+      const optsHtml = visibleAccs.map(a => `<option value="${window.esc(a.name)}">${window.esc(a.name)}（${window.esc(a.category)} · ${detectAccountCurrency(a)}）</option>`).join("");
+      const wrap = document.createElement("div");
+      wrap.id = "merge-accounts-modal";
+      wrap.setAttribute("role", "dialog");
+      wrap.setAttribute("aria-modal", "true");
+      wrap.className = "fixed inset-0 z-[70] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4";
+      wrap.innerHTML = `
+        <div class="modal-sheet w-full max-w-md p-5 space-y-3 text-xs">
+          <div class="flex justify-between items-center border-b pb-2.5">
+            <h3 class="text-base font-bold text-cyan-400">合併帳戶並批次更新明細</h3>
+            <button type="button" id="mrg-close" class="text-slate-400 p-1">✕</button>
+          </div>
+          <p class="text-slate-400 leading-relaxed">將「被合併的舊帳戶」所有記帳明細（含支出、收入、轉出與轉入帳戶）與各月快照餘額，一併轉移到「保留的目標帳戶」，並自動移除舊帳戶。</p>
+          <div>
+            <span class="text-slate-400 block mb-1">1. 選擇要被合併的帳戶（合併後會移除）</span>
+            <select id="mrg-from-sel" class="w-full p-2 font-semibold">${optsHtml}</select>
+          </div>
+          <div>
+            <span class="text-slate-400 block mb-1">2. 選擇要保留的目標帳戶（資料併入此帳戶）</span>
+            <select id="mrg-to-sel" class="w-full p-2 font-semibold">${optsHtml}</select>
+          </div>
+          <label class="flex items-center gap-2 pt-1">
+            <input type="checkbox" id="mrg-sum-snap" checked>
+            <span>將舊帳戶各月份期初快照金額加總至目標帳戶</span>
+          </label>
+          <div id="mrg-preview-txt" class="p-2.5 rounded-xl bg-slate-800/50 border text-[11px] text-slate-300"></div>
+          <button type="button" id="mrg-exec-btn" class="w-full py-3 rounded-xl btn-primary font-bold">確認合併並更新全部資料</button>
+        </div>
+      `;
+      document.body.appendChild(wrap);
+      const fromSel = wrap.querySelector("#mrg-from-sel");
+      const toSel = wrap.querySelector("#mrg-to-sel");
+      if (visibleAccs.length >= 2) toSel.selectedIndex = 1;
+
+      const updatePreview = () => {
+        const fName = fromSel.value;
+        const tName = toSel.value;
+        const pCnt = (personalTx || []).filter(t => t.account === fName || t.toAccount === fName).length;
+        const sCnt = (sharedTx || []).filter(t => t.account === fName || t.toAccount === fName).length;
+        const prevEl = wrap.querySelector("#mrg-preview-txt");
+        if (fName === tName) {
+          prevEl.innerHTML = `<span class="text-rose-400 font-bold">來源與目標不能是同一個帳戶</span>`;
+        } else {
+          prevEl.innerHTML = `將把 <b>${window.esc(fName)}</b> 併入 <b>${window.esc(tName)}</b>：<br>• 已載入個人明細 <b>${pCnt}</b> 筆、共同帳本明細 <b>${sCnt}</b> 筆（執行時會自動讀取雲端全部歷史明細一併改寫）。`;
+        }
+      };
+      fromSel.onchange = updatePreview;
+      toSel.onchange = updatePreview;
+      updatePreview();
+
+      wrap.querySelector("#mrg-close").onclick = () => wrap.remove();
+      wrap.addEventListener("click", (e) => { if (e.target === wrap) wrap.remove(); });
+
+      wrap.querySelector("#mrg-exec-btn").onclick = async () => {
+        const fName = fromSel.value;
+        const tName = toSel.value;
+        if (!fName || !tName || fName === tName) return window.showToast("請選擇兩個不同的帳戶", true);
+        if (!currentUser) return window.showToast("請先連網登入後再執行合併", true);
+        if (!confirm(`確定將「${fName}」合併至「${tName}」？
+所有歷史明細的帳戶名稱都會改為「${tName}」，且「${fName}」將被移除。`)) return;
+
+        const execBtn = wrap.querySelector("#mrg-exec-btn");
+        execBtn.disabled = true;
+        execBtn.textContent = "正在讀取全部歷史明細並合併...";
+
+        try {
+          const uid = currentUser.uid;
+          // 1. 讀取雲端全部個人交易並更新匹配項目
+          const pSnap = await getDocs(collection(db, "users", uid, "transactions"));
+          const pUpdates = [];
+          pSnap.docs.forEach(d => {
+            const data = d.data();
+            const patch = {};
+            if (data.account === fName) patch.account = tName;
+            if (data.toAccount === fName) patch.toAccount = tName;
+            if (Object.keys(patch).length) pUpdates.push({ ref: d.ref, id: d.id, patch });
+          });
+
+          for (let i = 0; i < pUpdates.length; i += 400) {
+            const batch = writeBatch(db);
+            pUpdates.slice(i, i + 400).forEach(u => batch.update(u.ref, u.patch));
+            await batch.commit();
+          }
+          pUpdates.forEach(u => {
+            const local = personalTx.find(t => t.id === u.id);
+            if (local) Object.assign(local, u.patch);
+          });
+
+          // 2. 更新所有已加入共同帳本的匹配明細
+          let sharedUpdatedCount = 0;
+          for (const sb of (sharedBooks || [])) {
+            try {
+              const sSnap = await getDocs(collection(db, "sharedBooks", sb.id, "transactions"));
+              const sUpdates = [];
+              sSnap.docs.forEach(d => {
+                const data = d.data();
+                const patch = {};
+                if (data.account === fName) patch.account = tName;
+                if (data.toAccount === fName) patch.toAccount = tName;
+                if (Object.keys(patch).length) sUpdates.push({ ref: d.ref, id: d.id, patch });
+              });
+              for (let i = 0; i < sUpdates.length; i += 400) {
+                const batch = writeBatch(db);
+                sUpdates.slice(i, i + 400).forEach(u => batch.update(u.ref, u.patch));
+                await batch.commit();
+              }
+              sharedUpdatedCount += sUpdates.length;
+              if (sb.id === activeBookId) {
+                sUpdates.forEach(u => {
+                  const local = sharedTx.find(t => t.id === u.id);
+                  if (local) Object.assign(local, u.patch);
+                });
+              }
+            } catch (sbErr) {}
+          }
+
+          // 3. 合併帳戶期初快照餘額並刪除舊帳戶
+          syncEditorInputsToMemory();
+          applyDomOrderToAccounts();
+          const accs = globalData.assets.accounts || [];
+          const fromIdx = accs.findIndex(a => a.name === fName);
+          const toAcc = accs.find(a => a.name === tName);
+          if (fromIdx >= 0 && toAcc) {
+            const fromAcc = accs[fromIdx];
+            if (wrap.querySelector("#mrg-sum-snap").checked && Array.isArray(fromAcc.values) && Array.isArray(toAcc.values)) {
+              const len = Math.max(fromAcc.values.length, toAcc.values.length);
+              for (let k = 0; k < len; k++) {
+                toAcc.values[k] = (Number(toAcc.values[k]) || 0) + (Number(fromAcc.values[k]) || 0);
+              }
+            }
+            accs.splice(fromIdx, 1);
+          }
+
+          // 4. 更新持股歸屬與卡費扣款戶配對
+          Object.values(portfolioByMonth || {}).forEach(list => {
+            if (Array.isArray(list)) list.forEach(stk => { if (stk.account === fName) stk.account = tName; });
+          });
+          try {
+            const cbMap = JSON.parse(localStorage.getItem("financeCardBankMapV1") || "{}");
+            let changedMap = false;
+            Object.keys(cbMap).forEach(k => { if (cbMap[k] === fName) { cbMap[k] = tName; changedMap = true; } });
+            if (cbMap[fName]) { delete cbMap[fName]; changedMap = true; }
+            if (changedMap) localStorage.setItem("financeCardBankMapV1", JSON.stringify(cbMap));
+          } catch (e) {}
+
+          await savePreferences();
+          await saveOverviewCloud();
+          wrap.remove();
+          buildAccountsEditor();
+          renderAll();
+          const totalMoved = pUpdates.length + sharedUpdatedCount;
+          window.showToast(`已將「${fName}」併入「${tName}」，共更新 ${totalMoved} 筆明細`);
+        } catch (err) {
+          execBtn.disabled = false;
+          execBtn.textContent = "確認合併並更新全部資料";
+          window.showToast("合併失敗：" + ((err && err.message) || "請檢查網路後再試"), true);
+        }
+      };
+    }
+
+    document.getElementById("btn-open-merge-accounts")?.addEventListener("click", openMergeAccountsSheet);
+
     document.getElementById("modal-accounts-inputs").addEventListener("change", (e) => {
       const sel = e.target.closest(".acc-cur-sel");
       if (!sel) return;
@@ -3530,53 +3776,9 @@
     });
     document.getElementById("modal-accounts-inputs").addEventListener("click", async (e) => {
       const btn = e.target.closest(".del-acc"); if (!btn) return;
-      const mIdx = parseInt(selectMonth.value || "0", 10);
-      document.querySelectorAll(".acc-edit-inp").forEach(inp => {
-        const acc = (globalData.assets.accounts || []).find(a => a.name === inp.dataset.acc);
-        if (acc && inp.value !== "") acc.values[mIdx] = parseFloat(inp.value) || 0;
-      });
-      document.querySelectorAll(".acc-cur-sel").forEach(sel => {
-        const acc = (globalData.assets.accounts || []).find(a => a.name === sel.dataset.acccur);
-        if (acc) acc.currency = sel.value;
-      });
+      syncEditorInputsToMemory();
+      applyDomOrderToAccounts();
       if (await deleteAccountByName(btn.dataset.delacc)) buildAccountsEditor();
-    });
-
-    function renderCustomFunds() {
-      const box = document.getElementById("custom-fund-list"); if (!box) return;
-      const mIdx = parseInt(selectMonth.value || "0", 10);
-      const mainPet = findPetFundAccount((globalData?.assets?.accounts || []).filter(a => !hiddenAccounts.includes(a.name)));
-      const mainMort = findMortgageAccount((globalData?.assets?.accounts || []).filter(a => !hiddenAccounts.includes(a.name)));
-      const funds = (globalData?.assets?.accounts || []).filter(a =>
-        a.category === "專戶" &&
-        !hiddenAccounts.includes(a.name) &&
-        a.name !== mainPet?.name &&
-        a.name !== mainMort?.name
-      );
-      box.innerHTML = funds.map(a => `
-        <div class="glass-card p-3 space-y-2">
-          <div class="flex justify-between items-center gap-2">
-            <div class="text-base font-bold truncate">${window.esc(a.name)}</div>
-            <div class="text-xl font-bold text-teal-400 shrink-0">NT$ ${Math.round(Number(a.values?.[mIdx] || 0)).toLocaleString()}</div>
-          </div>
-          <div class="flex items-end gap-2 text-xs pt-2 border-t">
-            <div class="flex-1 min-w-0"><span class="text-slate-400">本月結餘</span><input type="number" inputmode="decimal" step="any" data-fund="${window.esc(a.name)}" value="${Math.round(Number(a.values?.[mIdx] || 0))}" class="fund-inp w-full p-2 mt-1"></div>
-            <button type="button" data-fund-save="${window.esc(a.name)}" class="fund-save px-3 py-2 rounded-xl btn-primary font-semibold shrink-0">套用</button>
-            <button type="button" data-fund-del="${window.esc(a.name)}" class="fund-del px-2.5 py-2 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-400 font-bold shrink-0">刪除</button>
-          </div>
-        </div>`).join("");
-    }
-    document.getElementById("custom-fund-list")?.addEventListener("click", async (e) => {
-      const sv = e.target.closest(".fund-save"), dl = e.target.closest(".fund-del");
-      const mIdx = parseInt(selectMonth.value || "0", 10);
-      if (sv) {
-        const name = sv.dataset.fundSave;
-        const acc = (globalData.assets.accounts || []).find(a => a.name === name);
-        const inp = Array.from(document.querySelectorAll(".fund-inp")).find(i => i.dataset.fund === name);
-        if (acc && inp) { acc.values[mIdx] = parseFloat(inp.value) || 0; await saveOverviewCloud(); renderAll(); window.showToast("已更新專戶結餘"); }
-      } else if (dl) {
-        await deleteAccountByName(dl.dataset.fundDel);
-      }
     });
 
     document.getElementById("btn-edit-accounts").addEventListener("click", () => {
@@ -3584,17 +3786,10 @@
       document.getElementById("accounts-modal").classList.remove("hidden");
     });
     document.getElementById("btn-apply-accounts").addEventListener("click", async () => {
-      const mIdx = parseInt(selectMonth.value || "0", 10);
-      document.querySelectorAll(".acc-edit-inp").forEach(inp => {
-        const acc = (globalData.assets.accounts || []).find(a => a.name === inp.dataset.acc);
-        if (acc) acc.values[mIdx] = parseFloat(inp.value) || 0;
-      });
-      document.querySelectorAll(".acc-cur-sel").forEach(sel => {
-        const acc = (globalData.assets.accounts || []).find(a => a.name === sel.dataset.acccur);
-        if (acc) acc.currency = sel.value;
-      });
+      syncEditorInputsToMemory();
+      applyDomOrderToAccounts();
       await saveOverviewCloud(); document.getElementById("accounts-modal").classList.add("hidden");
-      renderAll(); window.showToast("已更新月初快照餘額");
+      renderAll(); window.showToast("已更新帳戶順序與快照餘額");
     });
 
     document.getElementById("btn-edit-salary").addEventListener("click", openSalaryEditor);
@@ -4785,8 +4980,8 @@
       }, true);
     })();
   </script>
-  <script type="module" src="./stage3-addons.js?v=28"></script>
-  <script type="module" src="./quick-entry.js?v=28"></script>
+  <script type="module" src="./stage3-addons.js?v=29"></script>
+  <script type="module" src="./quick-entry.js?v=29"></script>
   <script type="module" src="./features.js?v=5"></script>
 </body>
 </html>

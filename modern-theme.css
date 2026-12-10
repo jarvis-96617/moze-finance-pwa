@@ -612,6 +612,7 @@ html body .qe-field {
   display:flex; flex-direction:column; gap:1px; min-width:0;
   border:1px solid var(--input-border); border-radius:12px; background:var(--input-bg); padding:5px 9px;
 }
+html body .qe-field.hidden { display:none !important; }
 html body .qe-field.full { grid-column:1 / -1; }
 html body .qe-field > span { font-size:10px; font-weight:700; color:var(--ink-4); }
 html body .qe-field select, html body .qe-field input {

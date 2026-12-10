@@ -2444,10 +2444,14 @@ function setQuickType(t) {
   document.getElementById("qe-main-chips")?.classList.toggle("hidden", isXfer);
   document.getElementById("qe-sub-chips")?.classList.toggle("hidden", isXfer);
 
-  // 轉帳時：第一行「轉出帳戶」與「轉入帳戶」併排，第二行獨立放「額外費用（手續費）」
+  // 轉帳時：第一行「轉出帳戶」與「轉入帳戶」併排，第二行獨立放「額外費用（手續費）」；支出/收入只顯示單一帳戶
   const accLbl = document.getElementById("qe-acc-label");
   if (accLbl) accLbl.textContent = isXfer ? "轉出帳戶" : "帳戶";
-  document.getElementById("qe-xfer-to-wrap")?.classList.toggle("hidden", !isXfer);
+  const xferToWrap = document.getElementById("qe-xfer-to-wrap");
+  if (xferToWrap) {
+    xferToWrap.classList.toggle("hidden", !isXfer);
+    xferToWrap.style.display = isXfer ? "" : "none";
+  }
   document.getElementById("qe-fee-wrap")?.classList.toggle("full", isXfer);
 
   const accSel = document.getElementById("qe-acc-sel");
