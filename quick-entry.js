@@ -1246,6 +1246,7 @@ function openAccountLedgerSheet(accItem, mIdx, monthStr) {
             <div class="text-[11px] text-slate-400 mt-0.5">${esc(accItem.category || "帳戶")} · 帳務流水明細（點擊可編輯）</div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" id="acctx-ren-btn" class="px-2.5 py-1 rounded-lg btn-secondary text-[11px] font-bold text-cyan-400">改名</button>
             <button type="button" id="acctx-adj-btn" class="px-2.5 py-1 rounded-lg btn-secondary text-[11px] font-bold">調整餘額</button>
             <button type="button" id="acctx-close-btn" class="text-slate-400 p-1">✕</button>
           </div>
@@ -1306,6 +1307,20 @@ function openAccountLedgerSheet(accItem, mIdx, monthStr) {
     `;
 
     sheet.querySelector("#acctx-close-btn").onclick = () => sheet.remove();
+    sheet.querySelector("#acctx-ren-btn").onclick = async () => {
+      const oldN = accItem.name;
+      const nextN = prompt(`輸入「${oldN}」的新名稱（所有歷史記帳明細與連結也會一併改名）：`, oldN);
+      if (nextN === null) return;
+      const trimmed = nextN.trim();
+      if (!trimmed || trimmed === oldN) return;
+      if (window.__FINANCE_APP__?.renameAccount) {
+        const ok = await window.__FINANCE_APP__.renameAccount(oldN, trimmed);
+        if (ok) {
+          accItem.name = trimmed;
+          renderContent();
+        }
+      }
+    };
     sheet.querySelector("#acctx-adj-btn").onclick = () => {
       sheet.remove();
       openAdjustAccountBalanceSheet(accItem, mIdx, monthStr);

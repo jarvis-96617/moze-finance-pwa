@@ -1685,6 +1685,7 @@
       refreshView: () => { renderAll(); },
       syncMonthsWithTransactions: () => syncMonthsWithTransactions(),
       deleteAccount: (name) => deleteAccountByName(name),
+      renameAccount: (oldName, newName) => renameAccountAndCascade(oldName, newName),
       savePresetsCloud: async (newList) => {
         presetCombos = newList;
         await savePreferences();
@@ -3499,6 +3500,134 @@
       if (n) await deleteAccountByName(n);
     });
 
+
+    async function renameAccountAndCascade(oldName, rawNewName) {
+      const oName = String(oldName || "").trim();
+      const nName = String(rawNewName || "").trim();
+      if (!oName || !nName || oName === nName) return false;
+      if (!currentUser) {
+        window.showToast("請先連網登入後再執行帳戶改名", true);
+        return false;
+      }
+      const accs = globalData?.assets?.accounts || [];
+      const targetAcc = accs.find(a => a.name === oName);
+      if (!targetAcc) {
+        window.showToast(`找不到帳戶「${oName}」`, true);
+        return false;
+      }
+      if (accs.some(a => a !== targetAcc && String(a.name || "").trim().toLowerCase() === nName.toLowerCase())) {
+        window.showToast(`已有同名帳戶「${nName}」，若要整併兩個帳戶請點「合併帳戶」`, true);
+        return false;
+      }
+
+      window.showToast(`正在將「${oName}」改名為「${nName}」並同步明細...`);
+      try {
+        const uid = currentUser.uid;
+
+        // 1. 讀取並更新雲端全部個人交易明細
+        const pSnap = await getDocs(collection(db, "users", uid, "transactions"));
+        const pUpdates = [];
+        pSnap.docs.forEach(d => {
+          const data = d.data();
+          const patch = {};
+          if (data.account === oName) patch.account = nName;
+          if (data.toAccount === oName) patch.toAccount = nName;
+          if (Object.keys(patch).length) pUpdates.push({ ref: d.ref, id: d.id, patch });
+        });
+        for (let i = 0; i < pUpdates.length; i += 400) {
+          const batch = writeBatch(db);
+          pUpdates.slice(i, i + 400).forEach(u => batch.update(u.ref, u.patch));
+          await batch.commit();
+        }
+        pUpdates.forEach(u => {
+          const local = personalTx.find(t => t.id === u.id);
+          if (local) Object.assign(local, u.patch);
+        });
+
+        // 2. 更新所有共同帳本的交易明細
+        let sharedUpdatedCount = 0;
+        for (const sb of (sharedBooks || [])) {
+          try {
+            const sSnap = await getDocs(collection(db, "sharedBooks", sb.id, "transactions"));
+            const sUpdates = [];
+            sSnap.docs.forEach(d => {
+              const data = d.data();
+              const patch = {};
+              if (data.account === oName) patch.account = nName;
+              if (data.toAccount === oName) patch.toAccount = nName;
+              if (Object.keys(patch).length) sUpdates.push({ ref: d.ref, id: d.id, patch });
+            });
+            for (let i = 0; i < sUpdates.length; i += 400) {
+              const batch = writeBatch(db);
+              sUpdates.slice(i, i + 400).forEach(u => batch.update(u.ref, u.patch));
+              await batch.commit();
+            }
+            sharedUpdatedCount += sUpdates.length;
+            if (sb.id === activeBookId) {
+              sUpdates.forEach(u => {
+                const local = sharedTx.find(t => t.id === u.id);
+                if (local) Object.assign(local, u.patch);
+              });
+            }
+          } catch (sbErr) {}
+        }
+
+        // 3. 更新帳戶本身名稱、信用卡扣款戶連結、貸款連結、持股歸屬
+        targetAcc.name = nName;
+        accs.forEach(a => {
+          if (a.card && a.card.payAccount === oName) a.card.payAccount = nName;
+        });
+        (loans || []).forEach(ln => {
+          if (ln.account === oName) ln.account = nName;
+        });
+        Object.values(portfolioByMonth || {}).forEach(list => {
+          if (Array.isArray(list)) list.forEach(stk => { if (stk.account === oName) stk.account = nName; });
+        });
+        if (Array.isArray(hiddenAccounts)) {
+          hiddenAccounts = hiddenAccounts.map(x => (x === oName ? nName : x));
+        }
+        (presetCombos || []).forEach(p => {
+          if (p.account === oName) p.account = nName;
+        });
+
+        // 4. 更新本機配對設定與類別記憶帳戶
+        try {
+          const cbMap = JSON.parse(localStorage.getItem("financeCardBankMapV1") || "{}");
+          let changedCb = false;
+          if (cbMap[oName] !== undefined) { cbMap[nName] = cbMap[oName]; delete cbMap[oName]; changedCb = true; }
+          Object.keys(cbMap).forEach(k => { if (cbMap[k] === oName) { cbMap[k] = nName; changedCb = true; } });
+          if (changedCb) localStorage.setItem("financeCardBankMapV1", JSON.stringify(cbMap));
+        } catch (e) {}
+        try {
+          const exArr = JSON.parse(localStorage.getItem("financeCardGapExcludedV1") || "[]");
+          if (Array.isArray(exArr) && exArr.includes(oName)) {
+            localStorage.setItem("financeCardGapExcludedV1", JSON.stringify(exArr.map(x => (x === oName ? nName : x))));
+          }
+        } catch (e) {}
+        try {
+          const lca = JSON.parse(localStorage.getItem("mozeLastCatAccV1") || "{}");
+          let changedLca = false;
+          Object.keys(lca).forEach(k => {
+            if (lca[k] === oName) { lca[k] = nName; changedLca = true; }
+            else if (lca[k] && typeof lca[k] === "object" && lca[k].account === oName) {
+              lca[k].account = nName; changedLca = true;
+            }
+          });
+          if (changedLca) localStorage.setItem("mozeLastCatAccV1", JSON.stringify(lca));
+        } catch (e) {}
+
+        await savePreferences();
+        await saveOverviewCloud();
+        renderAll();
+        const totalUpdated = pUpdates.length + sharedUpdatedCount;
+        window.showToast(`已將「${oName}」改名為「${nName}」（同步更新 ${totalUpdated} 筆明細）`);
+        return true;
+      } catch (err) {
+        window.showToast("改名失敗：" + ((err && err.message) || "請檢查網路後再試"), true);
+        return false;
+      }
+    }
+
     function syncEditorInputsToMemory() {
       const mIdx = parseInt(selectMonth.value || "0", 10);
       document.querySelectorAll("#modal-accounts-inputs .acc-edit-inp").forEach(inp => {
@@ -3555,6 +3684,7 @@
                 ${secHintHtml}
               </div>
               <input type="number" inputmode="decimal" step="any" data-acc="${window.esc(acc.name)}" value="${acc.values?.[mIdx] ?? 0}" class="acc-edit-inp w-20 p-1.5 text-right shrink-0">
+              <button type="button" data-renacc="${window.esc(acc.name)}" class="ren-acc shrink-0 px-2 py-1 rounded-lg btn-secondary text-cyan-400 font-bold">改名</button>
               <button type="button" data-delacc="${window.esc(acc.name)}" class="del-acc shrink-0 px-2 py-1 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-400 font-bold">刪除</button>
             </div>
           </div>`;
@@ -3781,6 +3911,21 @@
       sel.className = `acc-cur-sel cur-chip cur-${sel.value} px-1.5 py-0.5 text-[11px] font-bold shrink-0`;
     });
     document.getElementById("modal-accounts-inputs").addEventListener("click", async (e) => {
+      const renBtn = e.target.closest(".ren-acc");
+      if (renBtn) {
+        const oldN = renBtn.dataset.renacc;
+        const nextN = prompt(`輸入「${oldN}」的新名稱（所有歷史記帳明細與連結也會一併改名）：`, oldN);
+        if (nextN === null) return;
+        const trimmed = nextN.trim();
+        if (!trimmed || trimmed === oldN) return;
+        syncEditorInputsToMemory();
+        applyDomOrderToAccounts();
+        renBtn.disabled = true;
+        const ok = await renameAccountAndCascade(oldN, trimmed);
+        renBtn.disabled = false;
+        if (ok) buildAccountsEditor();
+        return;
+      }
       const btn = e.target.closest(".del-acc"); if (!btn) return;
       syncEditorInputsToMemory();
       applyDomOrderToAccounts();
@@ -5005,8 +5150,8 @@
       }, true);
     })();
   </script>
-  <script type="module" src="./stage3-addons.js?v=38"></script>
-  <script type="module" src="./quick-entry.js?v=38"></script>
+  <script type="module" src="./stage3-addons.js?v=39"></script>
+  <script type="module" src="./quick-entry.js?v=39"></script>
   <script type="module" src="./features.js?v=5"></script>
 </body>
 </html>
