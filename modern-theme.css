@@ -812,6 +812,7 @@ html body .home-card-fill.is-mid { background: var(--amber) !important; }
 html body .home-card-fill.is-warn { background: var(--red) !important; }
 
 /* 轉帳雙圓帳戶卡（參考圖 2 風格） */
+#qe-xfer-visual-card.hidden, #qe-xfer-split-row.hidden, .qe-xfer-split-row.hidden { display: none !important; }
 #qe-xfer-visual-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr);

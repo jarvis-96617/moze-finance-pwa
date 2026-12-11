@@ -1370,11 +1370,22 @@ function openMonthSummaryDetailSheet(monthStr, monthAll, expSum, incSum, exclude
     if (["轉帳", "轉出", "轉入", "餘額調整", "代付"].includes(tp)) return true;
     const mc = String(tx.mainCat || "").trim();
     const sc = String(tx.subCat || "").trim();
+    const nm = String(tx.name || "").trim();
     const tg = String(tx.tags || "").toLowerCase();
-    return mc === "代付" || sc === "代付" || tg.includes("代付");
+    if (["代付", "轉帳", "轉帳/調整", "餘額調整"].includes(mc)) return true;
+    if (["代付", "轉帳", "轉帳/調整", "餘額調整"].includes(sc)) return true;
+    if (["轉帳/調整", "餘額調整"].includes(nm)) return true;
+    return tg.includes("代付");
   };
 
   let activeMode = "expense"; // "expense" | "income" | "excluded"
+  let logicExpanded = false;
+  try {
+    if (localStorage.getItem("valtMsumLogicSeenV1") !== "1") {
+      logicExpanded = true;
+      localStorage.setItem("valtMsumLogicSeenV1", "1");
+    }
+  } catch (e) {}
   const netVal = Math.round(incSum - expSum);
 
   const sheet = document.createElement("div");
@@ -1416,10 +1427,15 @@ function openMonthSummaryDetailSheet(monthStr, monthAll, expSum, incSum, exclude
             </div>
           </div>
 
-          <div class="p-2.5 rounded-xl bg-slate-800/40 border text-[11px] text-slate-300 space-y-1">
-            <div class="font-bold text-amber-400">統計邏輯說明</div>
-            <div>• 僅將非轉帳、非代付的「支出／應付款項」計入總支出；「收入／退款」計入總收入；結餘為「收入 − 支出」。</div>
-            <div>• 本月已排除 <b>${excludedCnt}</b> 筆轉帳／代付紀錄（轉出/代付流出 $${Math.round(excludedOutSum).toLocaleString()}、轉入 $${Math.round(excludedInSum).toLocaleString()}），不影響收支與結餘。</div>
+          <div class="rounded-xl bg-slate-800/40 border text-[11px] text-slate-300 overflow-hidden">
+            <button type="button" id="msum-logic-toggle" class="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left">
+              <span class="font-bold text-amber-400 truncate">統計邏輯說明（已排除 ${excludedCnt} 筆轉帳/代付）</span>
+              <span id="msum-logic-arrow" class="text-[10px] text-slate-400 shrink-0">${logicExpanded ? "收合 ▲" : "展開 ▼"}</span>
+            </button>
+            <div id="msum-logic-body" class="${logicExpanded ? "" : "hidden"} px-2.5 pb-2.5 space-y-1 border-t pt-1.5">
+              <div>• 僅將非轉帳、非代付的「支出／應付款項」計入總支出；「收入／退款」計入總收入；結餘為「收入 − 支出」。</div>
+              <div>• 本月已排除 <b>${excludedCnt}</b> 筆轉帳／代付紀錄（轉出/代付流出 $${Math.round(excludedOutSum).toLocaleString()}、轉入 $${Math.round(excludedInSum).toLocaleString()}），不影響收支與結餘。</div>
+            </div>
           </div>
 
           <div class="grid grid-cols-3 gap-1.5">
@@ -1449,6 +1465,10 @@ function openMonthSummaryDetailSheet(monthStr, monthAll, expSum, incSum, exclude
     `;
 
     sheet.querySelector("#msum-close").onclick = () => sheet.remove();
+    const logicToggle = sheet.querySelector("#msum-logic-toggle");
+    if (logicToggle) {
+      logicToggle.onclick = () => { logicExpanded = !logicExpanded; renderInner(); };
+    }
     sheet.querySelectorAll(".msum-tab").forEach(b => {
       b.onclick = () => { activeMode = b.dataset.mmode; renderInner(); };
     });
@@ -1670,9 +1690,12 @@ function patchLedgerAndBalances() {
     if (["轉帳", "轉出", "轉入", "餘額調整", "代付"].includes(tp)) return true;
     const mc = String(tx.mainCat || "").trim();
     const sc = String(tx.subCat || "").trim();
+    const nm = String(tx.name || "").trim();
     const tg = String(tx.tags || "").toLowerCase();
-    if (mc === "代付" || sc === "代付" || tg.includes("代付")) return true;
-    return false;
+    if (["代付", "轉帳", "轉帳/調整", "餘額調整"].includes(mc)) return true;
+    if (["代付", "轉帳", "轉帳/調整", "餘額調整"].includes(sc)) return true;
+    if (["轉帳/調整", "餘額調整"].includes(nm)) return true;
+    return tg.includes("代付");
   };
 
   let expSum = 0, incSum = 0;
@@ -3058,11 +3081,16 @@ function setQuickType(t) {
   const isInc = (t === "收入");
 
   // 轉帳顯示雙圓帳戶卡與轉出/轉入金額列，隱藏分類格；收入/支出顯示分類格與單一金額列
-  document.getElementById("qe-xfer-visual-card")?.classList.toggle("hidden", !isXfer);
-  document.getElementById("qe-xfer-split-row")?.classList.toggle("hidden", !isXfer);
-  document.getElementById("qe-single-amt-row")?.classList.toggle("hidden", isXfer);
-  document.getElementById("qe-main-chips")?.classList.toggle("hidden", isXfer);
-  document.getElementById("qe-sub-chips")?.classList.toggle("hidden", isXfer);
+  const xferCard = document.getElementById("qe-xfer-visual-card");
+  const xferSplit = document.getElementById("qe-xfer-split-row");
+  const singleRow = document.getElementById("qe-single-amt-row");
+  const mainChips = document.getElementById("qe-main-chips");
+  const subChips = document.getElementById("qe-sub-chips");
+  if (xferCard) { xferCard.classList.toggle("hidden", !isXfer); xferCard.style.display = isXfer ? "" : "none"; }
+  if (xferSplit) { xferSplit.classList.toggle("hidden", !isXfer); xferSplit.style.display = isXfer ? "" : "none"; }
+  if (singleRow) { singleRow.classList.toggle("hidden", isXfer); singleRow.style.display = isXfer ? "none" : ""; }
+  if (mainChips) { mainChips.classList.toggle("hidden", isXfer); mainChips.style.display = isXfer ? "none" : ""; }
+  if (subChips) { subChips.classList.toggle("hidden", isXfer); subChips.style.display = isXfer ? "none" : ""; }
 
   if (!isXfer) {
     const state = window.__FINANCE_APP__?.getState?.();
@@ -3074,6 +3102,10 @@ function setQuickType(t) {
         selectedMainCat = pool[0];
         selectedSubCat = (cats[selectedMainCat]?.[0]) || selectedMainCat;
       }
+    } else if (selectedMainCat === "收入") {
+      const expKeys = Object.keys(cats).filter(k => k !== "收入");
+      selectedMainCat = expKeys[0] || "飲食";
+      selectedSubCat = (cats[selectedMainCat]?.[0]) || "午餐";
     }
     renderCategoryChips();
   }
