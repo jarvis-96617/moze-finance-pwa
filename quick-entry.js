@@ -2759,10 +2759,43 @@ function buildQuickEntryUI() {
       <div id="qe-body">
         <div class="flex items-center gap-1.5 overflow-x-auto" id="qe-presets-bar"></div>
 
+        <div id="qe-xfer-visual-card" class="hidden">
+          <div class="qe-xfer-node">
+            <div id="qe-xfer-from-ico" class="qe-xfer-circle">轉</div>
+            <div id="qe-xfer-from-name" class="text-xs font-extrabold truncate w-full">現金</div>
+            <div id="qe-xfer-from-bal" class="text-[10px] font-bold text-cyan-400 truncate w-full">$0</div>
+          </div>
+          <div class="flex items-center justify-center">
+            <button type="button" id="qe-xfer-swap-btn" class="qe-xfer-swap-btn" title="交換轉出與轉入帳戶" aria-label="交換帳戶">⇄</button>
+          </div>
+          <div class="qe-xfer-node">
+            <div id="qe-xfer-to-ico" class="qe-xfer-circle is-to">入</div>
+            <div id="qe-xfer-to-name" class="text-xs font-extrabold truncate w-full">銀行</div>
+            <div id="qe-xfer-to-bal" class="text-[10px] font-bold text-amber-400 truncate w-full">$0</div>
+          </div>
+        </div>
+
         <div id="qe-main-chips" class="qe-cat-grid"></div>
         <div id="qe-sub-chips" class="flex flex-wrap items-center gap-1.5"></div>
 
-        <div class="qe-amt-row">
+        <div id="qe-xfer-split-row" class="hidden qe-xfer-split-row">
+          <div class="qe-xfer-amt-box">
+            <span class="text-[10px] font-bold text-slate-400">轉出金額</span>
+            <div class="flex items-center justify-between gap-1">
+              <span id="qe-xfer-from-cur" class="cur-chip cur-TWD text-[10px]">TWD</span>
+              <span id="qe-xfer-out-preview" class="text-base font-extrabold text-cyan-400">0</span>
+            </div>
+          </div>
+          <div class="qe-xfer-amt-box is-to">
+            <span class="text-[10px] font-bold text-slate-400">轉入金額</span>
+            <div class="flex items-center justify-between gap-1">
+              <span id="qe-xfer-to-cur" class="cur-chip cur-TWD text-[10px]">TWD</span>
+              <span id="qe-xfer-in-preview" class="text-base font-extrabold text-amber-400">0</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="qe-single-amt-row" class="qe-amt-row">
           <div class="qe-photo-wrap">
             <label for="qe-photo-inp" title="附加照片（只存在這台裝置）" class="qe-photo-tile"><i data-lucide="camera" class="w-5 h-5"></i><span>照片</span></label>
             <input type="file" id="qe-photo-inp" accept="image/*" class="hidden">
@@ -2969,6 +3002,50 @@ function syncCurrencySelectUI() {
   curSel.className = `qe-cur-pill cur-chip cur-${currentCurrency}`;
 }
 
+function refreshTransferVisualCard() {
+  const card = document.getElementById("qe-xfer-visual-card");
+  if (!card) return;
+  const fromAcc = document.getElementById("qe-acc-sel")?.value || "現金";
+  const toAcc = document.getElementById("qe-to-acc-sel")?.value || "";
+  const st = window.__FINANCE_APP__?.getState?.();
+  const selMonth = document.getElementById("select-month");
+  const mIdx = parseInt(selMonth?.value || "0", 10);
+  const monthStr = selMonth?.options?.[selMonth.selectedIndex]?.text || "";
+  const liveMap = st?.globalData ? computeLiveAccountBalances(st, mIdx, monthStr) : {};
+  const fxRates = st?.forexRates;
+
+  const setSide = (prefix, accName) => {
+    const ico = document.getElementById(`qe-xfer-${prefix}-ico`);
+    const nm = document.getElementById(`qe-xfer-${prefix}-name`);
+    const bal = document.getElementById(`qe-xfer-${prefix}-bal`);
+    const ch = Array.from((accName || "帳").trim())[0] || "帳";
+    if (ico) ico.textContent = ch;
+    if (nm) nm.textContent = accName || "未選擇";
+    if (bal) {
+      const fx = getFxInfo(accName, fxRates);
+      const v = Math.round(Number(liveMap[accName] || 0));
+      bal.textContent = `${v >= 0 ? "+" : ""}${fx.sym}${v.toLocaleString()}`;
+    }
+  };
+  setSide("from", fromAcc);
+  setSide("to", toAcc);
+
+  const swapBtn = document.getElementById("qe-xfer-swap-btn");
+  if (swapBtn && !swapBtn.dataset.bound) {
+    swapBtn.dataset.bound = "1";
+    swapBtn.onclick = () => {
+      const aSel = document.getElementById("qe-acc-sel");
+      const bSel = document.getElementById("qe-to-acc-sel");
+      if (!aSel || !bSel) return;
+      const tmp = aSel.value;
+      aSel.value = bSel.value;
+      bSel.value = tmp;
+      currencyManual = false;
+      updateQuickSummary();
+    };
+  }
+}
+
 function setQuickType(t) {
   currentType = t;
   document.querySelectorAll(".qe-type-btn").forEach(b => {
@@ -2978,14 +3055,31 @@ function setQuickType(t) {
     b.classList.toggle("text-cyan-400", active);
   });
   const isXfer = (t === "轉帳");
+  const isInc = (t === "收入");
 
-  // 轉帳時隱藏主類別與子類別區塊；支出／收入時顯示
+  // 轉帳顯示雙圓帳戶卡與轉出/轉入金額列，隱藏分類格；收入/支出顯示分類格與單一金額列
+  document.getElementById("qe-xfer-visual-card")?.classList.toggle("hidden", !isXfer);
+  document.getElementById("qe-xfer-split-row")?.classList.toggle("hidden", !isXfer);
+  document.getElementById("qe-single-amt-row")?.classList.toggle("hidden", isXfer);
   document.getElementById("qe-main-chips")?.classList.toggle("hidden", isXfer);
   document.getElementById("qe-sub-chips")?.classList.toggle("hidden", isXfer);
 
-  // 轉帳時：第一行「轉出帳戶」與「轉入帳戶」併排，第二行獨立放「額外費用（手續費）」；支出/收入只顯示單一帳戶
+  if (!isXfer) {
+    const state = window.__FINANCE_APP__?.getState?.();
+    const cats = state?.categories || {};
+    if (isInc) {
+      const incKeys = Object.keys(cats).filter(k => /薪|收|獎|股|息|利|退|紅/.test(k));
+      const pool = incKeys.length ? incKeys : ["薪水", "投資收益", "獎金", "退款", "其他"];
+      if (!pool.includes(selectedMainCat)) {
+        selectedMainCat = pool[0];
+        selectedSubCat = (cats[selectedMainCat]?.[0]) || selectedMainCat;
+      }
+    }
+    renderCategoryChips();
+  }
+
   const accLbl = document.getElementById("qe-acc-label");
-  if (accLbl) accLbl.textContent = isXfer ? "轉出帳戶" : "帳戶";
+  if (accLbl) accLbl.textContent = isXfer ? "轉出帳戶" : (isInc ? "入帳帳戶" : "帳戶");
   const xferToWrap = document.getElementById("qe-xfer-to-wrap");
   if (xferToWrap) {
     xferToWrap.classList.toggle("hidden", !isXfer);
@@ -3048,7 +3142,10 @@ function openQuickSheet(editTx, presetSeed) {
 
   const accs = getAccountList();
   const catKey = `${selectedMainCat}::${selectedSubCat}`;
-  const defaultAcc = seed?.account || lastCatAccMap[catKey] || accs[0] || "現金";
+  const remEntry = lastCatAccMap[catKey];
+  const remAcc = typeof remEntry === "string" ? remEntry : remEntry?.account;
+  const remProj = !editTx && typeof remEntry === "object" ? remEntry?.project : undefined;
+  const defaultAcc = seed?.account || remAcc || accs[0] || "現金";
   const defaultToAcc = editTx?.toAccount || accs.find(a => a !== defaultAcc) || accs[0] || "現金";
 
   if (seed?.currency && SUPPORTED_CURRENCIES.includes(seed.currency)) {
@@ -3067,8 +3164,9 @@ function openQuickSheet(editTx, presetSeed) {
   accSel.value = defaultAcc;
   toSel.value = defaultToAcc;
 
+  const targetProj = editTx ? (editTx.project || "") : (presetSeed?.project !== undefined ? presetSeed.project : (remProj || ""));
   const projSel = document.getElementById("qe-proj-sel");
-  projSel.innerHTML = `<option value="">無專案</option>` + (state.projects || []).map(p => `<option value="${esc(p.name)}" ${p.name === editTx?.project ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+  projSel.innerHTML = `<option value="">無專案</option>` + (state.projects || []).map(p => `<option value="${esc(p.name)}" ${p.name === targetProj ? "selected" : ""}>${esc(p.name)}</option>`).join("");
 
   const dateInp = document.getElementById("qe-date-inp");
   dateInp.value = normalizeDateForInput(editTx?.date || presetSeed?.date);
@@ -3237,8 +3335,16 @@ function renderCategoryChips() {
       selectedSubCat = (cats[selectedMainCat]?.[0]) || "一般";
       const remembered = lastCatAccMap[`${selectedMainCat}::${selectedSubCat}`];
       if (remembered) {
-        document.getElementById("qe-acc-sel").value = remembered;
-        currencyManual = false;
+        const remAcc = typeof remembered === "string" ? remembered : remembered.account;
+        const remProj = typeof remembered === "object" ? remembered.project : undefined;
+        if (remAcc) {
+          document.getElementById("qe-acc-sel").value = remAcc;
+          currencyManual = false;
+        }
+        if (!editingTxSnapshot && remProj !== undefined) {
+          const pSel = document.getElementById("qe-proj-sel");
+          if (pSel) pSel.value = remProj || "";
+        }
       }
       renderCategoryChips();
       updateQuickSummary();
@@ -3250,8 +3356,16 @@ function renderCategoryChips() {
       selectedSubCat = b.dataset.s;
       const remembered = lastCatAccMap[`${selectedMainCat}::${selectedSubCat}`];
       if (remembered) {
-        document.getElementById("qe-acc-sel").value = remembered;
-        currencyManual = false;
+        const remAcc = typeof remembered === "string" ? remembered : remembered.account;
+        const remProj = typeof remembered === "object" ? remembered.project : undefined;
+        if (remAcc) {
+          document.getElementById("qe-acc-sel").value = remAcc;
+          currencyManual = false;
+        }
+        if (!editingTxSnapshot && remProj !== undefined) {
+          const pSel = document.getElementById("qe-proj-sel");
+          if (pSel) pSel.value = remProj || "";
+        }
       }
       renderCategoryChips();
       updateQuickSummary();
@@ -3278,6 +3392,25 @@ function updateQuickSummary() {
     } else {
       fxHint = ` · 幣別 ${currentCurrency}`;
     }
+  }
+  if (isXfer) {
+    refreshTransferVisualCard();
+    const rawNum = /[+\-*/×÷]/.test(calcExpr) ? evaluateSafeMath(calcExpr) : (parseFloat(calcExpr) || 0);
+    const numClean = isFinite(rawNum) ? Math.max(0, rawNum) : 0;
+    const fromCur = detectCurrencyByAccount(acc);
+    const toCur = detectCurrencyByAccount(toAcc);
+    const fxRates = window.__FINANCE_APP__?.getState?.()?.forexRates || { JPY: 0.21, KRW: 0.024, USD: 32.2 };
+    const rFrom = fromCur === "TWD" ? 1 : (fxRates[fromCur] || 1);
+    const rTo = toCur === "TWD" ? 1 : (fxRates[toCur] || 1);
+    const convertedIn = fromCur === toCur ? numClean : (Math.round(((numClean * rFrom) / (rTo || 1)) * 100) / 100);
+    const fCurEl = document.getElementById("qe-xfer-from-cur");
+    const tCurEl = document.getElementById("qe-xfer-to-cur");
+    const outPrev = document.getElementById("qe-xfer-out-preview");
+    const inPrev = document.getElementById("qe-xfer-in-preview");
+    if (fCurEl) { fCurEl.textContent = fromCur; fCurEl.className = `cur-chip cur-${fromCur} text-[10px]`; }
+    if (tCurEl) { tCurEl.textContent = toCur; tCurEl.className = `cur-chip cur-${toCur} text-[10px]`; }
+    if (outPrev) outPrev.textContent = numClean.toLocaleString();
+    if (inPrev) inPrev.textContent = convertedIn.toLocaleString();
   }
   document.getElementById("qe-sel-summary").textContent = isXfer
     ? `轉帳 · ${accPart}${fxHint}`
@@ -3336,7 +3469,7 @@ async function commitQuickTx(keepOpen) {
   selectedIsoDay = pickedDate;
   ledgerViewMode = "day";
   if (!isXfer) {
-    lastCatAccMap[`${selectedMainCat}::${selectedSubCat}`] = acc;
+    lastCatAccMap[`${selectedMainCat}::${selectedSubCat}`] = { account: acc, project: projVal };
     recentCats = [selectedMainCat, ...recentCats.filter(c => c !== selectedMainCat)].slice(0, 8);
     saveLocalMeta();
   }

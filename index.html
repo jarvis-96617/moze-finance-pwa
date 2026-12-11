@@ -356,7 +356,7 @@
       touch-action: pan-y;
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=23">
+  <link rel="stylesheet" href="modern-theme.css?v=24">
   <link rel="stylesheet" href="themes.css?v=3">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
@@ -2974,15 +2974,17 @@
           const topP = pStats.filter(x => x.budget > 0).sort((a, b) => (b.spent / b.budget) - (a.spent / a.budget))[0];
           const pMain = document.getElementById("txt-project-main");
           const pBar = document.getElementById("bar-project");
+          const rawPct = topP ? Math.round((topP.spent / topP.budget) * 100) : 0;
           if (pMain) {
-            pMain.textContent = topP
-              ? (topP.spent > topP.budget ? `${topP.name} 超支 $${Math.round(topP.spent - topP.budget).toLocaleString()}` : `${topP.name} 剩 $${Math.round(topP.budget - topP.spent).toLocaleString()}`)
-              : "尚未設定預算金額";
+            if (!topP) pMain.textContent = "未設預算";
+            else if (rawPct > 100) pMain.textContent = `超支 ${rawPct - 100}%`;
+            else pMain.textContent = `已用 ${rawPct}%`;
           }
           if (pBar) {
-            const pc = topP ? Math.min(100, Math.round((topP.spent / topP.budget) * 100)) : 0;
+            const pc = Math.min(100, Math.max(0, rawPct));
             pBar.style.width = pc + "%";
-            pBar.classList.toggle("is-warn", pc > 90);
+            pBar.classList.toggle("is-warn", rawPct >= 100);
+            pBar.classList.toggle("is-mid", rawPct >= 80 && rawPct < 100);
           }
         }
       }
@@ -4274,39 +4276,21 @@
       const subs = Array.isArray(subscriptions) ? subscriptions : [];
       setTxt("home-sub-count", `(${subs.length})`);
       if (!subs.length) {
-        setTxt("home-sub-main", "＋ 新增訂閱");
-        setTxt("home-sub-note", "訂閱與固定扣款");
+        setTxt("home-sub-main", "＋ 新增");
       } else {
-        const tot = Math.round(subs.reduce((a, x) => a + calcSubMonthlyShare(x), 0));
-        setTxt("home-sub-main", `每月 $${tot.toLocaleString()}`);
-        const now = new Date();
-        const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        let best = null;
-        subs.forEach(x => {
-          const rd = parseInt(x.remindDay, 10);
-          if (!rd || rd < 1) return;
-          const dim = (y, m) => new Date(y, m + 1, 0).getDate();
-          let d = new Date(today0.getFullYear(), today0.getMonth(), Math.min(rd, dim(today0.getFullYear(), today0.getMonth())));
-          if (d < today0) d = new Date(today0.getFullYear(), today0.getMonth() + 1, Math.min(rd, dim(today0.getFullYear(), today0.getMonth() + 1)));
-          const diff = Math.round((d - today0) / 86400000);
-          if (!best || diff < best.diff) best = { name: x.name, diff };
-        });
-        setTxt("home-sub-note", best ? `${best.name} ${best.diff === 0 ? "今天" : best.diff + " 天後"}` : "個人分攤合計");
+        setTxt("home-sub-main", `${subs.length} 項訂閱`);
       }
       const lns = Array.isArray(loans) ? loans : [];
       setTxt("home-loan-count", `(${lns.length})`);
       const lb = document.getElementById("home-loan-bar");
       if (!lns.length) {
-        setTxt("home-loan-main", "＋ 新增貸款");
-        setTxt("home-loan-note", "房貸、車貸等分期");
+        setTxt("home-loan-main", "＋ 新增");
         if (lb) lb.style.width = "0%";
       } else {
-        const monthly = Math.round(lns.reduce((a, x) => a + (Number(x.monthlyPayment) || 0), 0));
         const total = lns.reduce((a, x) => a + Math.max(1, Number(x.total) || 1), 0);
         const paid = lns.reduce((a, x) => a + Math.max(0, Number(x.paidAmount) || 0), 0);
         const pct = Math.min(100, Math.max(0, Math.round((paid / total) * 100)));
-        setTxt("home-loan-main", `月還 $${monthly.toLocaleString()}`);
-        setTxt("home-loan-note", `已還本金 ${pct}%`);
+        setTxt("home-loan-main", `已還 ${pct}%`);
         if (lb) lb.style.width = pct + "%";
       }
     }
@@ -5021,8 +5005,8 @@
       }, true);
     })();
   </script>
-  <script type="module" src="./stage3-addons.js?v=36"></script>
-  <script type="module" src="./quick-entry.js?v=36"></script>
+  <script type="module" src="./stage3-addons.js?v=37"></script>
+  <script type="module" src="./quick-entry.js?v=37"></script>
   <script type="module" src="./features.js?v=5"></script>
 </body>
 </html>

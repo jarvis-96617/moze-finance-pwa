@@ -806,3 +806,75 @@ html body .modal-sheet:not(:has(> .modal-scroll-body)) {
   backdrop-filter: blur(10px) saturate(120%) !important;
   pointer-events: auto !important;
 }
+
+
+html body .home-card-fill.is-mid { background: var(--amber) !important; }
+html body .home-card-fill.is-warn { background: var(--red) !important; }
+
+/* 轉帳雙圓帳戶卡（參考圖 2 風格） */
+#qe-xfer-visual-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding: 8px 6px;
+  border-radius: 16px;
+  background: var(--slate-bg);
+  border: 1px solid var(--line);
+}
+.qe-xfer-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  text-align: center;
+}
+.qe-xfer-circle {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 900;
+  color: #fff;
+  background: var(--btn-pri-bg);
+  box-shadow: 0 6px 14px -6px rgba(0,0,0,.35);
+}
+.qe-xfer-circle.is-to {
+  background: linear-gradient(135deg, #c98663, #b86b52);
+}
+.qe-xfer-swap-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+  background: var(--btn-sec-bg);
+  border: 1px solid var(--btn-sec-border);
+  color: var(--ink);
+  padding: 0;
+}
+.qe-xfer-split-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.qe-xfer-amt-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 9px;
+  border-radius: 12px;
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-left: 3px solid var(--accent);
+}
+.qe-xfer-amt-box.is-to {
+  border-left-color: var(--amber);
+}
