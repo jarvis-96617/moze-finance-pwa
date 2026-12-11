@@ -496,6 +496,7 @@ async function compressImage(file, maxDim = 1280, quality = 0.72) {
 }
 
 let pendingInvoiceNo = "";
+let manualSimInvoiceOpen = false;
 let pendingPhotoBlob = null;
 let pendingPhotoRemoved = false;
 let pendingPhotoUrl = "";
@@ -536,18 +537,63 @@ function clearAllPhotoUrlCache() {
   }
 }
 
+function openSimulatedInvoicePopup(invNo) {
+  document.getElementById("qe-inv-sim-modal")?.remove();
+  const rawNo = String(invNo || pendingInvoiceNo || "").trim().toUpperCase();
+  const invFormatted = rawNo ? rawNo.replace(/^([A-Za-z]{2})(\d{8})$/, "$1-$2") : "（無發票號碼 · 手動模擬）";
+  const dateVal = document.getElementById("qe-date-inp")?.value || editingTxSnapshot?.date || formatIsoDate(new Date());
+  const timeVal = document.getElementById("qe-time-inp")?.value || editingTxSnapshot?.time || "";
+  const merchVal = document.getElementById("qe-merchant-inp")?.value.trim() || document.getElementById("qe-name-input")?.value.trim() || editingTxSnapshot?.merchant || editingTxSnapshot?.name || "消費明細憑證";
+  const noteVal = document.getElementById("qe-note-inp")?.value.trim() || editingTxSnapshot?.note || "";
+  const amtVal = /[+\-*/×÷]/.test(calcExpr) ? evaluateSafeMath(calcExpr) : (parseFloat(calcExpr) || Math.abs(Number(editingTxSnapshot?.amount || 0)));
+  const curVal = document.getElementById("qe-cur-sel")?.value || currentCurrency || "TWD";
+
+  const wrap = document.createElement("div");
+  wrap.id = "qe-inv-sim-modal";
+  wrap.setAttribute("role", "dialog");
+  wrap.setAttribute("aria-modal", "true");
+  wrap.className = "fixed inset-0 bg-black/70 flex items-end sm:items-center justify-center p-4";
+  wrap.style.zIndex = "88";
+  wrap.innerHTML = `
+    <div class="modal-sheet w-full max-w-sm p-5 space-y-3 text-xs">
+      <div class="flex justify-between items-center border-b pb-2">
+        <span class="font-extrabold text-sm text-amber-400">🧾 電子發票證明聯（模擬樣式）</span>
+        <button type="button" id="qe-inv-sim-close" class="text-slate-400 p-1">✕</button>
+      </div>
+      <div class="p-4 rounded-2xl border space-y-2 text-center" style="background:color-mix(in srgb, var(--amber) 8%, var(--glass-flat));border-color:color-mix(in srgb, var(--amber) 35%, transparent)">
+        <div class="text-[11px] font-bold tracking-widest text-slate-400">中華民國 ${Math.max(1, parseInt(dateVal.split("-")[0] || "2026", 10) - 1911)} 年 ${dateVal.slice(5, 7)} 月</div>
+        <div class="text-lg font-extrabold tracking-widest font-mono text-amber-400">${esc(invFormatted)}</div>
+        <div class="text-sm font-bold">${esc(merchVal)}</div>
+        <div class="text-[11px] text-slate-400">${esc(dateVal)} ${esc(timeVal)}</div>
+        <div class="pt-2 border-t flex justify-between text-xs font-extrabold">
+          <span>總計</span>
+          <span class="text-amber-400">${esc(curVal)} $${Math.round(Number(amtVal) || 0).toLocaleString()}</span>
+        </div>
+        ${noteVal ? `<div class="pt-1.5 border-t text-left text-[11px] text-slate-300 whitespace-pre-line">${esc(noteVal)}</div>` : ""}
+      </div>
+      <button type="button" id="qe-inv-sim-done" class="w-full py-2.5 rounded-xl btn-primary font-bold">關閉模擬發票</button>
+    </div>`;
+  document.body.appendChild(wrap);
+  const close = () => wrap.remove();
+  wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
+  wrap.querySelector("#qe-inv-sim-close").onclick = close;
+  wrap.querySelector("#qe-inv-sim-done").onclick = close;
+}
+
 function renderInvoiceBadge() {
   const box = document.getElementById("qe-invoice-badge-wrap");
   if (!box) return;
-  if (!pendingInvoiceNo) {
+  const shouldShow = !!(pendingInvoiceNo || (manualSimInvoiceOpen && currentType === "支出"));
+  if (!shouldShow) {
     box.classList.add("hidden");
     box.innerHTML = "";
     return;
   }
-  const invFormatted = String(pendingInvoiceNo).replace(/^([A-Za-z]{2})(\d{8})$/, "$1-$2");
+  const hasNo = !!pendingInvoiceNo;
+  const invFormatted = hasNo ? String(pendingInvoiceNo).replace(/^([A-Za-z]{2})(\d{8})$/, "$1-$2") : "（無發票號碼 · 手動模擬）";
   const dateVal = document.getElementById("qe-date-inp")?.value || editingTxSnapshot?.date || formatIsoDate(new Date());
   const timeVal = document.getElementById("qe-time-inp")?.value || editingTxSnapshot?.time || "";
-  const merchVal = document.getElementById("qe-merchant-inp")?.value.trim() || document.getElementById("qe-name-input")?.value.trim() || editingTxSnapshot?.merchant || editingTxSnapshot?.name || "電子發票憑證";
+  const merchVal = document.getElementById("qe-merchant-inp")?.value.trim() || document.getElementById("qe-name-input")?.value.trim() || editingTxSnapshot?.merchant || editingTxSnapshot?.name || "消費明細憑證";
   const amtVal = /[+\-*/×÷]/.test(calcExpr) ? evaluateSafeMath(calcExpr) : (parseFloat(calcExpr) || Math.abs(Number(editingTxSnapshot?.amount || 0)));
   const curVal = document.getElementById("qe-cur-sel")?.value || currentCurrency || "TWD";
   box.classList.remove("hidden");
@@ -556,28 +602,44 @@ function renderInvoiceBadge() {
       <div class="flex items-center justify-between gap-2 pb-1.5 border-b" style="border-style:dashed">
         <span class="text-[11px] font-extrabold text-amber-400">🧾 電子發票證明聯（模擬）</span>
         <div class="flex items-center gap-1.5">
-          <button type="button" id="qe-inv-copy" class="px-2 py-0.5 rounded-md btn-secondary text-[10px] font-bold">複製號碼</button>
-          <button type="button" id="qe-inv-clear" class="px-2 py-0.5 rounded-md btn-secondary text-[10px] font-bold text-rose-400">解除發票</button>
+          <button type="button" id="qe-inv-open-sim" class="px-2 py-0.5 rounded-md btn-primary text-[10px] font-bold">放大樣式</button>
+          ${hasNo ? `<button type="button" id="qe-inv-copy" class="px-2 py-0.5 rounded-md btn-secondary text-[10px] font-bold">複製號碼</button>` : `<button type="button" id="qe-inv-set-no" class="px-2 py-0.5 rounded-md btn-secondary text-[10px] font-bold">填寫號碼</button>`}
+          <button type="button" id="qe-inv-clear" class="px-2 py-0.5 rounded-md btn-secondary text-[10px] font-bold text-rose-400">${hasNo ? "解除發票" : "收合模擬"}</button>
         </div>
       </div>
-      <div class="text-center space-y-0.5 py-0.5">
+      <div class="text-center space-y-0.5 py-0.5 cursor-pointer" id="qe-inv-card-click">
         <div class="text-xs font-bold truncate">${esc(merchVal)}</div>
         <div class="text-base font-extrabold tracking-wider font-mono text-amber-400">${esc(invFormatted)}</div>
         <div class="text-[11px] text-slate-400">${esc(dateVal)} ${esc(timeVal)} · 總計 ${esc(curVal)} $${Math.round(Number(amtVal) || 0).toLocaleString()}</div>
       </div>
     </div>`;
-  box.querySelector("#qe-inv-copy")?.addEventListener("click", async () => {
+  box.querySelector("#qe-inv-open-sim")?.addEventListener("click", () => openSimulatedInvoicePopup(pendingInvoiceNo));
+  box.querySelector("#qe-inv-card-click")?.addEventListener("click", () => openSimulatedInvoicePopup(pendingInvoiceNo));
+  const setNoBtn = box.querySelector("#qe-inv-set-no");
+  if (setNoBtn) setNoBtn.onclick = () => {
+    const typed = prompt("請輸入要綁定的發票號碼（例如 AB12345678）：", "");
+    if (typed && typed.trim()) {
+      pendingInvoiceNo = typed.trim().toUpperCase();
+      manualSimInvoiceOpen = false;
+      renderInvoiceBadge();
+      window.showToast("已帶入發票號碼：" + pendingInvoiceNo);
+    }
+  };
+  const copyBtn = box.querySelector("#qe-inv-copy");
+  if (copyBtn) copyBtn.onclick = async () => {
     try {
       await navigator.clipboard.writeText(pendingInvoiceNo);
       window.showToast("已複製發票號碼：" + pendingInvoiceNo);
     } catch (e) {
       window.showToast("發票號碼：" + pendingInvoiceNo);
     }
-  });
-  box.querySelector("#qe-inv-clear")?.addEventListener("click", () => {
+  };
+  const clrBtn = box.querySelector("#qe-inv-clear");
+  if (clrBtn) clrBtn.onclick = () => {
     pendingInvoiceNo = "";
+    manualSimInvoiceOpen = false;
     renderInvoiceBadge();
-  });
+  };
 }
 
 function resetPhotoUI() {
@@ -2257,7 +2319,10 @@ function buildQuickEntryUI() {
           </div>
         </div>
 
-        <div class="qe-summary" id="qe-sel-summary">支出 · 飲食 · 午餐</div>
+        <div class="flex items-center justify-between gap-2">
+          <div class="qe-summary min-w-0 truncate" id="qe-sel-summary">支出 · 飲食 · 午餐</div>
+          <button type="button" id="qe-toggle-sim-inv-btn" class="shrink-0 px-2 py-0.5 rounded-lg btn-secondary text-[10px] font-bold text-amber-400">🧾 模擬發票</button>
+        </div>
         <div id="qe-invoice-badge-wrap" class="hidden"></div>
 
         <div id="qe-advanced-panel" class="qe-field-grid">
@@ -2421,6 +2486,14 @@ function buildQuickEntryUI() {
   document.getElementById("qe-save-top").addEventListener("click", () => commitQuickTx(false));
   document.getElementById("qe-save-again-btn").addEventListener("click", () => commitQuickTx(true));
   document.getElementById("qe-save-combo-btn").addEventListener("click", saveCurrentAsPreset);
+  document.getElementById("qe-toggle-sim-inv-btn")?.addEventListener("click", () => {
+    if (currentType !== "支出") {
+      return window.showToast("模擬發票樣式僅提供支出紀錄使用", true);
+    }
+    manualSimInvoiceOpen = !manualSimInvoiceOpen;
+    renderInvoiceBadge();
+    if (manualSimInvoiceOpen) openSimulatedInvoicePopup(pendingInvoiceNo);
+  });
 }
 
 function syncCurrencySelectUI() {
@@ -2460,6 +2533,10 @@ function setQuickType(t) {
     const other = Array.from(toSel.options).find(o => o.value !== accSel.value);
     if (other) toSel.value = other.value;
   }
+  const simBtn = document.getElementById("qe-toggle-sim-inv-btn");
+  if (simBtn) simBtn.classList.toggle("hidden", t !== "支出");
+  if (t !== "支出" && manualSimInvoiceOpen) { manualSimInvoiceOpen = false; }
+  renderInvoiceBadge();
   updateQuickSummary();
 }
 
@@ -2529,6 +2606,7 @@ function openQuickSheet(editTx, presetSeed) {
 
   const dateInp = document.getElementById("qe-date-inp");
   dateInp.value = normalizeDateForInput(editTx?.date || presetSeed?.date);
+  manualSimInvoiceOpen = false;
   pendingInvoiceNo = (!editTx && presetSeed?.invoiceNo) ? String(presetSeed.invoiceNo).trim() : (editTx?.invoiceNo || "");
   renderInvoiceBadge();
 
