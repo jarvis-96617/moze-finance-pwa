@@ -730,7 +730,7 @@ function openSimulatedInvoicePopup(invNo, txObj = null) {
 function renderInvoiceBadge() {
   const box = document.getElementById("qe-invoice-badge-wrap");
   if (!box) return;
-  const shouldShow = !!(pendingInvoiceNo || (manualSimInvoiceOpen && currentType === "支出"));
+  const shouldShow = !!pendingInvoiceNo;
   if (!shouldShow) {
     box.classList.add("hidden");
     box.innerHTML = "";
@@ -1465,6 +1465,187 @@ function openMonthSummaryDetailSheet(monthStr, monthAll, expSum, incSum, exclude
   renderInner();
 }
 
+
+function isDuplicateTxPair(a, b, mode = "standard") {
+  if (!a || !b || a.id === b.id) return false;
+  const dA = normalizeIsoDate(a.date);
+  const dB = normalizeIsoDate(b.date);
+  if (!dA || dA !== dB) return false;
+  if (String(a.type || "") !== String(b.type || "")) return false;
+  const amtA = Math.abs(Number(a.amount || 0));
+  const amtB = Math.abs(Number(b.amount || 0));
+  if (Math.abs(amtA - amtB) > 0.001) return false;
+  if (String(a.account || "") !== String(b.account || "")) return false;
+  if (String(a.toAccount || "") !== String(b.toAccount || "")) return false;
+  if (String(a.mainCat || "") !== String(b.mainCat || "")) return false;
+  if (String(a.subCat || "") !== String(b.subCat || "")) return false;
+  if (String(a.name || "").trim() !== String(b.name || "").trim()) return false;
+  if (String(a.note || "").trim() !== String(b.note || "").trim()) return false;
+  const invA = String(a.invoiceNo || "").trim().toUpperCase();
+  const invB = String(b.invoiceNo || "").trim().toUpperCase();
+  if (invA !== invB) return false;
+  if (mode === "strict") {
+    return String(a.time || "") === String(b.time || "");
+  }
+  return true;
+}
+
+function findDuplicateGroups(txList, mode = "standard") {
+  const sorted = (txList || []).slice().sort((a, b) => txToTimestamp(a) - txToTimestamp(b));
+  const visited = new Set();
+  const groups = [];
+
+  for (let i = 0; i < sorted.length; i++) {
+    const base = sorted[i];
+    if (!base || visited.has(base.id)) continue;
+    const cluster = [base];
+    for (let j = i + 1; j < sorted.length; j++) {
+      const cand = sorted[j];
+      if (!cand || visited.has(cand.id)) continue;
+      if (isDuplicateTxPair(base, cand, mode)) {
+        cluster.push(cand);
+      }
+    }
+    if (cluster.length > 1) {
+      cluster.forEach(x => visited.add(x.id));
+      // Keep the first (earliest) copy, mark rest as duplicates to remove
+      groups.push({
+        keep: cluster[0],
+        remove: cluster.slice(1)
+      });
+    }
+  }
+  return groups;
+}
+
+function openDeduplicateTxModal(defaultMonthList, allBookList, monthStr) {
+  document.getElementById("dedup-tx-modal")?.remove();
+  let scope = "month"; // "month" | "all"
+  let matchMode = "standard"; // "standard" | "strict"
+
+  const wrap = document.createElement("div");
+  wrap.id = "dedup-tx-modal";
+  wrap.setAttribute("role", "dialog");
+  wrap.setAttribute("aria-modal", "true");
+  wrap.className = "fixed inset-0 z-[72] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4";
+
+  const renderModal = async () => {
+    const st = window.__FINANCE_APP__?.getState?.();
+    const isSh = st?.activeBookId && st.activeBookId !== "personal";
+    const pool = scope === "all"
+      ? (isSh ? (st.sharedTx || allBookList) : (st.personalTx || allBookList))
+      : defaultMonthList;
+
+    const groups = findDuplicateGroups(pool, matchMode);
+    const totalRemove = groups.reduce((acc, g) => acc + g.remove.length, 0);
+
+    wrap.innerHTML = `
+      <div class="modal-sheet w-full max-w-lg px-5 max-h-[90vh] text-xs">
+        <div class="flex justify-between items-center border-b">
+          <div>
+            <h3 class="text-base font-bold text-cyan-400">偵測與清理重複明細</h3>
+            <div class="text-[11px] text-slate-400 mt-0.5">每組重複紀錄會自動保留 1 筆，僅刪除多餘的重複項</div>
+          </div>
+          <button type="button" id="dedup-close" class="text-slate-400 p-1">✕</button>
+        </div>
+
+        <div class="modal-scroll-body space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex gap-1">
+              <button type="button" data-dscope="month" class="dedup-scope px-2.5 py-1 rounded-lg font-bold ${scope === "month" ? "btn-primary" : "btn-secondary"}">當月 (${esc(monthStr)})</button>
+              <button type="button" data-dscope="all" class="dedup-scope px-2.5 py-1 rounded-lg font-bold ${scope === "all" ? "btn-primary" : "btn-secondary"}">已載入全部</button>
+            </div>
+            <div class="flex gap-1">
+              <button type="button" data-dmode="standard" class="dedup-mode px-2 py-1 rounded-lg font-bold ${matchMode === "standard" ? "btn-primary" : "btn-secondary"}">同日同內容</button>
+              <button type="button" data-dmode="strict" class="dedup-mode px-2 py-1 rounded-lg font-bold ${matchMode === "strict" ? "btn-primary" : "btn-secondary"}">含同時間</button>
+            </div>
+          </div>
+
+          <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-2">
+            <div>
+              <div class="font-bold text-amber-400">找到 ${groups.length} 組重複，共 ${totalRemove} 筆多餘紀錄</div>
+              <div class="text-[11px] text-slate-300 mt-0.5">比對項目：日期、類型、金額、帳戶、類別、名稱、備註與發票號碼</div>
+            </div>
+            ${scope === "month" ? `<button type="button" id="dedup-load-all" class="px-2.5 py-1.5 rounded-lg btn-secondary font-bold shrink-0">載入全歷史</button>` : ""}
+          </div>
+
+          <div class="space-y-1.5">
+            ${groups.length ? groups.map((g, idx) => {
+              const k = g.keep;
+              return `
+                <div class="p-2.5 rounded-xl bg-slate-800/40 border space-y-1">
+                  <div class="flex justify-between items-center gap-2 font-bold text-sm">
+                    <span class="truncate">${esc(k.name || k.subCat || k.mainCat || k.type)}</span>
+                    <span class="text-rose-400 shrink-0">刪 ${g.remove.length} 筆（留 1 筆）</span>
+                  </div>
+                  <div class="text-[11px] text-slate-400 truncate">${esc(normalizeIsoDate(k.date))} ${esc(k.time || "")} · ${esc(k.type)} · ${esc(k.account || "")} · ${esc(k.currency || "TWD")} ${Math.abs(Number(k.amount || 0)).toLocaleString()}${k.note ? " · " + esc(k.note) : ""}</div>
+                </div>`;
+            }).join("") : `<div class="text-center text-slate-400 py-8">目前範圍內未發現重複明細</div>`}
+          </div>
+        </div>
+
+        <div class="modal-sticky-foot">
+          <button type="button" id="dedup-exec-btn" ${totalRemove === 0 ? "disabled" : ""} class="w-full py-3 rounded-xl btn-primary font-bold ${totalRemove === 0 ? "opacity-40" : ""}">
+            ${totalRemove > 0 ? `確認刪除 ${totalRemove} 筆重複紀錄` : "沒有可清理的重複紀錄"}
+          </button>
+        </div>
+      </div>
+    `;
+
+    wrap.querySelector("#dedup-close").onclick = () => wrap.remove();
+    wrap.querySelectorAll(".dedup-scope").forEach(b => {
+      b.onclick = () => { scope = b.dataset.dscope; renderModal(); };
+    });
+    wrap.querySelectorAll(".dedup-mode").forEach(b => {
+      b.onclick = () => { matchMode = b.dataset.dmode; renderModal(); };
+    });
+    wrap.querySelector("#dedup-load-all")?.addEventListener("click", async () => {
+      window.showToast("正在載入全部歷史明細...");
+      await window.__FINANCE_APP__?.ensureAllTxLoaded?.(false);
+      scope = "all";
+      renderModal();
+    });
+
+    wrap.querySelector("#dedup-exec-btn")?.addEventListener("click", async () => {
+      if (!totalRemove || !auth.currentUser?.uid) return;
+      if (!confirm(`確定要刪除這 ${totalRemove} 筆重複紀錄嗎？（每組皆會保留 1 筆原始紀錄）`)) return;
+      const execBtn = wrap.querySelector("#dedup-exec-btn");
+      execBtn.disabled = true;
+      execBtn.textContent = "正在清理重複紀錄...";
+      try {
+        const uid = auth.currentUser.uid;
+        const bookId = st?.activeBookId || "personal";
+        const isSh = bookId !== "personal";
+        let deletedCnt = 0;
+
+        for (const g of groups) {
+          for (const dup of g.remove) {
+            if (!dup || !dup.id) continue;
+            if (isSh) await deleteDoc(doc(db, "sharedBooks", bookId, "transactions", dup.id));
+            else await deleteDoc(doc(db, "users", uid, "transactions", dup.id));
+            window.__FINANCE_APP__?.removeLocalTx?.(dup.id, bookId);
+            if (dup.hasPhoto) {
+              PhotoDB.del(dup.id).catch(() => {});
+              revokePhotoUrlById(dup.id);
+            }
+            deletedCnt++;
+          }
+        }
+        wrap.remove();
+        window.showToast(`已清理 ${deletedCnt} 筆重複明細`);
+      } catch (err) {
+        execBtn.disabled = false;
+        execBtn.textContent = `確認刪除 ${totalRemove} 筆重複紀錄`;
+        window.showToast("清理失敗：" + ((err && err.message) || "請檢查網路後再試"), true);
+      }
+    });
+  };
+
+  wrap.addEventListener("click", (e) => { if (e.target === wrap) wrap.remove(); });
+  document.body.appendChild(wrap);
+  renderModal();
+}
+
 function patchLedgerAndBalances() {
   const state = window.__FINANCE_APP__?.getState?.();
   const selMonth = document.getElementById("select-month");
@@ -1539,6 +1720,13 @@ function patchLedgerAndBalances() {
 
   const cntEl = document.getElementById("txt-tx-count");
   if (cntEl) cntEl.textContent = `${filtered.length} 筆`;
+  const dedupBtn = document.getElementById("btn-open-dedup-tx");
+  if (dedupBtn) {
+    dedupBtn.onclick = (ev) => {
+      ev.stopPropagation();
+      openDeduplicateTxModal(monthAll, sourceList, monthStr);
+    };
+  }
 
   const listEl = document.getElementById("tx-list");
   if (listEl) {
@@ -2599,7 +2787,7 @@ function buildQuickEntryUI() {
 
         <div class="flex items-center justify-between gap-2">
           <div class="qe-summary min-w-0 truncate" id="qe-sel-summary">支出 · 飲食 · 午餐</div>
-          <button type="button" id="qe-toggle-sim-inv-btn" class="shrink-0 px-2 py-0.5 rounded-lg btn-secondary text-[10px] font-bold text-amber-400">🧾 模擬發票</button>
+          
         </div>
         <div id="qe-invoice-badge-wrap" class="hidden"></div>
 

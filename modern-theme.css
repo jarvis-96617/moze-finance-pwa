@@ -771,3 +771,38 @@ html body .modal-sheet:not(:has(> .modal-scroll-body)) {
   overflow-y:auto !important; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
   max-height:90dvh;
 }
+
+
+/* Compact top home cards (專案預算 / 週期事件 / 分期事件) */
+#home-cards {
+  gap: 6px !important;
+}
+#home-cards .home-card {
+  padding: 7px 9px !important;
+  border-radius: 14px !important;
+  gap: 2px !important;
+  min-height: 0 !important;
+}
+#home-cards .home-card-head {
+  font-size: 11px !important;
+  gap: 4px !important;
+}
+#home-cards .home-card-main {
+  font-size: 12.5px !important;
+  line-height: 1.25 !important;
+}
+#home-cards .home-card-bar {
+  height: 3px !important;
+  margin-top: 2px !important;
+}
+#home-cards .home-card-note {
+  display: none !important;
+}
+
+
+#qe-fan-backdrop.open {
+  background: rgba(10, 15, 26, 0.42) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(120%) !important;
+  backdrop-filter: blur(10px) saturate(120%) !important;
+  pointer-events: auto !important;
+}

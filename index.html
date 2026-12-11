@@ -356,7 +356,7 @@
       touch-action: pan-y;
     }
   </style>
-  <link rel="stylesheet" href="modern-theme.css?v=22">
+  <link rel="stylesheet" href="modern-theme.css?v=23">
   <link rel="stylesheet" href="themes.css?v=3">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
@@ -621,9 +621,12 @@
         </div>
 
         <div class="space-y-1.5 pt-1 border-t">
-          <div class="flex justify-between items-center px-1">
-            <h3 class="text-xs font-bold text-slate-400" id="txt-ledger-section-title">當日明細（左右滑動編輯 / 刪除）</h3>
-            <span class="text-xs text-slate-400" id="txt-tx-count">0 筆</span>
+          <div class="flex justify-between items-center gap-2 px-1">
+            <h3 class="text-xs font-bold text-slate-400 truncate" id="txt-ledger-section-title">當日明細（左右滑動編輯 / 刪除）</h3>
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" id="btn-open-dedup-tx" class="px-2 py-0.5 rounded-lg btn-secondary text-[11px] font-bold text-cyan-400">清理重複</button>
+              <span class="text-xs text-slate-400" id="txt-tx-count">0 筆</span>
+            </div>
           </div>
           <div id="tx-list" class="space-y-1.5">
             <div class="glass-card p-3 space-y-2">
@@ -5018,8 +5021,8 @@
       }, true);
     })();
   </script>
-  <script type="module" src="./stage3-addons.js?v=34"></script>
-  <script type="module" src="./quick-entry.js?v=34"></script>
+  <script type="module" src="./stage3-addons.js?v=36"></script>
+  <script type="module" src="./quick-entry.js?v=36"></script>
   <script type="module" src="./features.js?v=5"></script>
 </body>
 </html>
