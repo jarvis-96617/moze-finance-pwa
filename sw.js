@@ -1,10 +1,10 @@
-const CACHE_NAME = "finance-pwa-v47";
+const CACHE_NAME = "finance-pwa-v48";
 const CDN_CACHE = "finance-cdn-v2";
 const CORE_ASSETS = [
   "./index.html",
   "./manifest.json",
-  "./quick-entry.js?v=33",
-  "./stage3-addons.js?v=33",
+  "./quick-entry.js?v=34",
+  "./stage3-addons.js?v=34",
   "./modern-theme.css?v=22",
   "./themes.css?v=3",
   "./themes.js?v=1",

@@ -1361,6 +1361,110 @@ function excludeFromCardGap(cardName) {
   });
 }
 
+
+function openMonthSummaryDetailSheet(monthStr, monthAll, expSum, incSum, excludedCnt, excludedOutSum, excludedInSum) {
+  document.getElementById("month-summary-detail-sheet")?.remove();
+  const isTransferOrAdvance = (tx) => {
+    if (!tx) return false;
+    const tp = String(tx.type || "").trim();
+    if (["轉帳", "轉出", "轉入", "餘額調整", "代付"].includes(tp)) return true;
+    const mc = String(tx.mainCat || "").trim();
+    const sc = String(tx.subCat || "").trim();
+    const tg = String(tx.tags || "").toLowerCase();
+    return mc === "代付" || sc === "代付" || tg.includes("代付");
+  };
+
+  let activeMode = "expense"; // "expense" | "income" | "excluded"
+  const netVal = Math.round(incSum - expSum);
+
+  const sheet = document.createElement("div");
+  sheet.id = "month-summary-detail-sheet";
+  sheet.setAttribute("role", "dialog");
+  sheet.setAttribute("aria-modal", "true");
+  sheet.className = "fixed inset-0 z-[70] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4";
+
+  const renderInner = () => {
+    const expList = monthAll.filter(t => !isTransferOrAdvance(t) && (t.type === "支出" || t.type === "應付款項"));
+    const incList = monthAll.filter(t => !isTransferOrAdvance(t) && (t.type === "收入" || t.type === "退款"));
+    const excList = monthAll.filter(t => isTransferOrAdvance(t));
+
+    const curList = activeMode === "expense" ? expList : (activeMode === "income" ? incList : excList);
+
+    sheet.innerHTML = `
+      <div class="modal-sheet w-full max-w-lg px-5 max-h-[90vh] text-xs">
+        <div class="flex justify-between items-center border-b">
+          <div>
+            <h3 class="text-base font-bold">${esc(monthStr)} 收支統計與明細</h3>
+            <div class="text-[11px] text-slate-400 mt-0.5">已排除「轉帳」與「代付」（含 #代付 標籤或代付類別）</div>
+          </div>
+          <button type="button" id="msum-close" class="text-slate-400 p-1">✕</button>
+        </div>
+
+        <div class="modal-scroll-body space-y-2.5">
+          <div class="grid grid-cols-3 gap-1.5 text-center">
+            <div class="p-2 rounded-xl bg-rose-500/10 border border-rose-500/25">
+              <div class="text-[10px] text-rose-400 font-bold">本月總支出</div>
+              <div class="font-extrabold text-sm mt-0.5 text-rose-400">NT$ ${Math.round(expSum).toLocaleString()}</div>
+            </div>
+            <div class="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
+              <div class="text-[10px] text-emerald-400 font-bold">本月總收入</div>
+              <div class="font-extrabold text-sm mt-0.5 text-emerald-400">NT$ ${Math.round(incSum).toLocaleString()}</div>
+            </div>
+            <div class="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/25">
+              <div class="text-[10px] text-cyan-400 font-bold">本月結餘</div>
+              <div class="font-extrabold text-sm mt-0.5 ${netVal >= 0 ? "text-emerald-400" : "text-rose-400"}">${netVal >= 0 ? "+" : ""}NT$ ${netVal.toLocaleString()}</div>
+            </div>
+          </div>
+
+          <div class="p-2.5 rounded-xl bg-slate-800/40 border text-[11px] text-slate-300 space-y-1">
+            <div class="font-bold text-amber-400">統計邏輯說明</div>
+            <div>• 僅將非轉帳、非代付的「支出／應付款項」計入總支出；「收入／退款」計入總收入；結餘為「收入 − 支出」。</div>
+            <div>• 本月已排除 <b>${excludedCnt}</b> 筆轉帳／代付紀錄（轉出/代付流出 $${Math.round(excludedOutSum).toLocaleString()}、轉入 $${Math.round(excludedInSum).toLocaleString()}），不影響收支與結餘。</div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-1.5">
+            <button type="button" data-mmode="expense" class="msum-tab py-1.5 rounded-xl font-bold ${activeMode === "expense" ? "btn-primary" : "btn-secondary"}">支出 (${expList.length})</button>
+            <button type="button" data-mmode="income" class="msum-tab py-1.5 rounded-xl font-bold ${activeMode === "income" ? "btn-primary" : "btn-secondary"}">收入 (${incList.length})</button>
+            <button type="button" data-mmode="excluded" class="msum-tab py-1.5 rounded-xl font-bold ${activeMode === "excluded" ? "btn-primary" : "btn-secondary"}">轉帳/代付 (${excList.length})</button>
+          </div>
+
+          <div class="space-y-1.5">
+            ${curList.length ? curList.map((t, idx) => {
+              const isInc = (t.type === "收入" || t.type === "退款" || t.type === "轉入");
+              const sign = activeMode === "excluded" ? "" : (isInc ? "+" : "-");
+              const col = activeMode === "excluded" ? "text-amber-400" : (isInc ? "text-emerald-400" : "text-rose-400");
+              return `
+                <button type="button" data-midx="${idx}" class="msum-row w-full text-left p-2.5 rounded-xl bg-slate-800/40 border flex items-center justify-between gap-2">
+                  <div class="min-w-0 flex-1">
+                    <div class="font-bold text-sm truncate">${esc(t.name || t.subCat || t.mainCat || t.type)}</div>
+                    <div class="text-[11px] text-slate-400 truncate mt-0.5">${esc(normalizeIsoDate(t.date))} · ${esc(t.type)} · ${esc(t.mainCat || "")}${t.subCat ? " · " + esc(t.subCat) : ""} · ${esc(t.account || "")}${t.toAccount ? " → " + esc(t.toAccount) : ""}${t.tags ? " · " + esc(t.tags) : ""}</div>
+                  </div>
+                  <div class="font-extrabold text-sm whitespace-nowrap shrink-0 ${col}">${sign}${esc(t.currency || "TWD")} ${Math.abs(Number(t.amount || 0)).toLocaleString()}</div>
+                </button>
+              `;
+            }).join("") : `<div class="text-center text-slate-400 py-6">此分類目前沒有紀錄</div>`}
+          </div>
+        </div>
+      </div>
+    `;
+
+    sheet.querySelector("#msum-close").onclick = () => sheet.remove();
+    sheet.querySelectorAll(".msum-tab").forEach(b => {
+      b.onclick = () => { activeMode = b.dataset.mmode; renderInner(); };
+    });
+    sheet.querySelectorAll(".msum-row").forEach(b => {
+      b.onclick = () => {
+        const tx = curList[parseInt(b.dataset.midx, 10)];
+        if (tx) { sheet.remove(); openQuickSheet(tx, null); }
+      };
+    });
+  };
+
+  sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.remove(); });
+  document.body.appendChild(sheet);
+  renderInner();
+}
+
 function patchLedgerAndBalances() {
   const state = window.__FINANCE_APP__?.getState?.();
   const selMonth = document.getElementById("select-month");
@@ -1379,9 +1483,27 @@ function patchLedgerAndBalances() {
   const ymObj = getActiveYearMonth(monthStr, monthAll);
   alignSelectedDayToMonth(ymObj, monthAll);
 
+  const isTransferOrAdvance = (tx) => {
+    if (!tx) return false;
+    const tp = String(tx.type || "").trim();
+    if (["轉帳", "轉出", "轉入", "餘額調整", "代付"].includes(tp)) return true;
+    const mc = String(tx.mainCat || "").trim();
+    const sc = String(tx.subCat || "").trim();
+    const tg = String(tx.tags || "").toLowerCase();
+    if (mc === "代付" || sc === "代付" || tg.includes("代付")) return true;
+    return false;
+  };
+
   let expSum = 0, incSum = 0;
+  let excludedOutSum = 0, excludedInSum = 0, excludedCnt = 0;
   monthAll.forEach(tx => {
     const amt = Math.abs(Number(tx.amount || 0));
+    if (isTransferOrAdvance(tx)) {
+      excludedCnt++;
+      if (tx.type === "轉入" || tx.type === "收入") excludedInSum += amt;
+      else excludedOutSum += amt;
+      return;
+    }
     if (tx.type === "支出" || tx.type === "應付款項") expSum += amt;
     if (tx.type === "收入" || tx.type === "退款") incSum += amt;
   });
@@ -1396,6 +1518,11 @@ function patchLedgerAndBalances() {
     netEl.textContent = `${net >= 0 ? "+" : ""}NT$ ${net.toLocaleString()}`;
   }
 
+  const sumCard = document.getElementById("sticky-month-summary");
+  if (sumCard) {
+    sumCard.style.cursor = "pointer";
+    sumCard.onclick = () => openMonthSummaryDetailSheet(monthStr, monthAll, expSum, incSum, excludedCnt, excludedOutSum, excludedInSum);
+  }
   renderMozeCalendar(ymObj, monthAll);
   updateModeButtons();
 
