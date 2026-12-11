@@ -3739,11 +3739,20 @@
     // ===== 合併重複帳戶（將來源帳戶的所有交易明細、轉入帳戶、月快照與預設配對一併併入目標帳戶） =====
     async function openMergeAccountsSheet() {
       document.getElementById("merge-accounts-modal")?.remove();
-      const visibleAccs = (globalData?.assets?.accounts || []).filter(a => !hiddenAccounts.includes(a.name) && !["股票代號", "股票名", "現值"].includes(a.name) && !a.name.includes(".TW"));
+      const catPriority = { "信用卡": 0, "銀行": 1, "電子支付": 2, "現金": 3, "電子票證": 4, "證券": 5, "專戶": 6 };
+      const visibleAccs = (globalData?.assets?.accounts || [])
+        .filter(a => !hiddenAccounts.includes(a.name) && !["股票代號", "股票名", "現值"].includes(a.name) && !a.name.includes(".TW"))
+        .slice()
+        .sort((a, b) => {
+          const pa = catPriority[a.category] !== undefined ? catPriority[a.category] : 99;
+          const pb = catPriority[b.category] !== undefined ? catPriority[b.category] : 99;
+          if (pa !== pb) return pa - pb;
+          return String(a.name || "").localeCompare(String(b.name || ""), "zh-Hant");
+        });
       if (visibleAccs.length < 2) {
         return window.showToast("至少需要 2 個帳戶才能進行合併", true);
       }
-      const optsHtml = visibleAccs.map(a => `<option value="${window.esc(a.name)}">${window.esc(a.name)}（${window.esc(a.category)} · ${detectAccountCurrency(a)}）</option>`).join("");
+      const optsHtml = visibleAccs.map(a => `<option value="${window.esc(a.name)}">[${window.esc(a.category || "其他")}] ${window.esc(a.name)} · ${detectAccountCurrency(a)}</option>`).join("");
       const wrap = document.createElement("div");
       wrap.id = "merge-accounts-modal";
       wrap.setAttribute("role", "dialog");
@@ -5150,8 +5159,8 @@
       }, true);
     })();
   </script>
-  <script type="module" src="./stage3-addons.js?v=39"></script>
-  <script type="module" src="./quick-entry.js?v=39"></script>
+  <script type="module" src="./stage3-addons.js?v=40"></script>
+  <script type="module" src="./quick-entry.js?v=40"></script>
   <script type="module" src="./features.js?v=5"></script>
 </body>
 </html>
