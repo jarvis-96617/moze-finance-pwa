@@ -1,47 +1,21 @@
 {
-  "id": "./",
-  "name": "財務與記帳管家",
-  "short_name": "財務管家",
-  "description": "記帳與資產總覽",
-  "lang": "zh-TW",
-  "start_url": "./index.html?src=pwa",
-  "scope": "./",
+  "name": "VALT - 財務與記帳管家",
+  "short_name": "VALT",
+  "description": "VALT 財務與記帳管家 · 以記帳為核心 · 共同帳本 · 資產總覽",
+  "start_url": "./index.html",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#f6f7f9",
-  "theme_color": "#f6f7f9",
-  "categories": ["finance", "productivity"],
+  "background_color": "#101520",
+  "theme_color": "#101520",
   "icons": [
     {
-      "src": "./icon-192x192.png",
+      "src": "icon-192x192.png",
       "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
+      "type": "image/png"
     },
     {
-      "src": "./icon-192x192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "maskable"
-    },
-    {
-      "src": "./icon-512x512.png",
+      "src": "icon-512x512.png",
       "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "./icon-512x512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    }
-  ],
-  "shortcuts": [
-    {
-      "name": "快速記帳",
-      "url": "./index.html?action=add",
-      "icons": [{ "src": "./icon-192x192.png", "sizes": "192x192" }]
+      "type": "image/png"
     }
   ]
 }

@@ -537,47 +537,194 @@ function clearAllPhotoUrlCache() {
   }
 }
 
-function openSimulatedInvoicePopup(invNo) {
+function getRocBiMonthTitle(isoDateStr) {
+  const parts = String(isoDateStr || "").replace(/\//g, "-").split("-");
+  const y = parseInt(parts[0] || "2026", 10);
+  const m = parseInt(parts[1] || "1", 10);
+  const rocY = y > 1911 ? y - 1911 : y;
+  const startM = m % 2 === 1 ? m : m - 1;
+  const endM = startM + 1;
+  return `${rocY} 年 ${String(startM).padStart(2, "0")} - ${String(endM).padStart(2, "0")} 月`;
+}
+
+function buildBarcodeSvgHtml(codeText) {
+  const seedStr = String(codeText || "VALT20261211").toUpperCase();
+  let hash = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    hash ^= seedStr.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const bars = [];
+  let x = 2;
+  // Guard bars left
+  bars.push(`<rect x="${x}" y="0" width="2" height="54" fill="#111827"/>`); x += 4;
+  bars.push(`<rect x="${x}" y="0" width="1.5" height="54" fill="#111827"/>`); x += 4;
+  for (let i = 0; i < 46; i++) {
+    hash = (Math.imul(hash, 1664525) + 1013904223) >>> 0;
+    const w = (hash % 3 === 0) ? 3 : ((hash % 2 === 0) ? 2 : 1.2);
+    const gap = ((hash >> 3) % 2 === 0) ? 2 : 3.2;
+    if (x + w > 252) break;
+    bars.push(`<rect x="${x.toFixed(1)}" y="0" width="${w}" height="54" fill="#111827"/>`);
+    x += w + gap;
+  }
+  // Guard bars right
+  bars.push(`<rect x="254" y="0" width="1.5" height="54" fill="#111827"/>`);
+  bars.push(`<rect x="257.5" y="0" width="2" height="54" fill="#111827"/>`);
+  return `<svg viewBox="0 0 262 54" class="w-full h-12 block" preserveAspectRatio="none" aria-hidden="true">${bars.join("")}</svg>`;
+}
+
+function openSimulatedInvoicePopup(invNo, txObj = null) {
   document.getElementById("qe-inv-sim-modal")?.remove();
-  const rawNo = String(invNo || pendingInvoiceNo || "").trim().toUpperCase();
-  const invFormatted = rawNo ? rawNo.replace(/^([A-Za-z]{2})(\d{8})$/, "$1-$2") : "（無發票號碼 · 手動模擬）";
-  const dateVal = document.getElementById("qe-date-inp")?.value || editingTxSnapshot?.date || formatIsoDate(new Date());
-  const timeVal = document.getElementById("qe-time-inp")?.value || editingTxSnapshot?.time || "";
-  const merchVal = document.getElementById("qe-merchant-inp")?.value.trim() || document.getElementById("qe-name-input")?.value.trim() || editingTxSnapshot?.merchant || editingTxSnapshot?.name || "消費明細憑證";
-  const noteVal = document.getElementById("qe-note-inp")?.value.trim() || editingTxSnapshot?.note || "";
-  const amtVal = /[+\-*/×÷]/.test(calcExpr) ? evaluateSafeMath(calcExpr) : (parseFloat(calcExpr) || Math.abs(Number(editingTxSnapshot?.amount || 0)));
-  const curVal = document.getElementById("qe-cur-sel")?.value || currentCurrency || "TWD";
+  const srcTx = txObj || editingTxSnapshot || null;
+  const rawNo = String(invNo || (txObj ? txObj.invoiceNo : pendingInvoiceNo) || "").trim().toUpperCase();
+  const invFormatted = rawNo ? rawNo.replace(/^([A-Za-z]{2})(\d{8})$/, "$1-$2") : "（未綁定發票號碼）";
+
+  const dateRaw = txObj ? (txObj.date || formatIsoDate(new Date())) : (document.getElementById("qe-date-inp")?.value || srcTx?.date || formatIsoDate(new Date()));
+  const dateSlash = normalizeIsoDate(dateRaw).replace(/-/g, "/");
+  const timeVal = txObj ? (txObj.time || "00:00") : (document.getElementById("qe-time-inp")?.value || srcTx?.time || "00:00");
+  const timeFull = timeVal.length === 5 ? `${timeVal}:00` : timeVal;
+
+  const merchVal = txObj
+    ? (txObj.merchant || txObj.name || "消費明細憑證")
+    : (document.getElementById("qe-merchant-inp")?.value.trim() || document.getElementById("qe-name-input")?.value.trim() || srcTx?.merchant || srcTx?.name || "消費明細憑證");
+
+  const noteVal = txObj
+    ? (txObj.note || "")
+    : (document.getElementById("qe-note-inp")?.value.trim() || srcTx?.note || "");
+
+  const amtVal = txObj
+    ? Math.abs(Number(txObj.amount || 0))
+    : (/[+\-*/×÷]/.test(calcExpr) ? evaluateSafeMath(calcExpr) : (parseFloat(calcExpr) || Math.abs(Number(srcTx?.amount || 0))));
+
+  const curVal = txObj
+    ? (txObj.currency || "TWD")
+    : (document.getElementById("qe-cur-sel")?.value || currentCurrency || "TWD");
+  const unitLabel = curVal === "TWD" ? "元" : curVal;
+
+  // 從備註中嘗試解析統編、地址或明細列
+  let taxIdText = "";
+  let addrText = "";
+  const detailLines = [];
+  String(noteVal || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach(line => {
+    const taxM = line.match(/統編[：:\s]*(\d{8})/);
+    if (taxM) { taxIdText = taxM[1]; return; }
+    const addrM = line.match(/(?:商家地址|地址)[：:\s]*(.+)/);
+    if (addrM) { addrText = addrM[1].trim(); return; }
+    detailLines.push(line);
+  });
+
+  const periodTitle = getRocBiMonthTitle(dateRaw);
+  const barcodeSvg = buildBarcodeSvgHtml(rawNo || `${dateRaw}-${amtVal}`);
+  const sourceLabel = rawNo ? "雲端發票 / 手機條碼" : "手動模擬明細";
 
   const wrap = document.createElement("div");
   wrap.id = "qe-inv-sim-modal";
   wrap.setAttribute("role", "dialog");
   wrap.setAttribute("aria-modal", "true");
-  wrap.className = "fixed inset-0 bg-black/70 flex items-end sm:items-center justify-center p-4";
+  wrap.className = "fixed inset-0 bg-black/75 flex flex-col items-center justify-center p-5";
   wrap.style.zIndex = "88";
+
   wrap.innerHTML = `
-    <div class="modal-sheet w-full max-w-sm p-5 space-y-3 text-xs">
-      <div class="flex justify-between items-center border-b pb-2">
-        <span class="font-extrabold text-sm text-amber-400">🧾 電子發票證明聯（模擬樣式）</span>
-        <button type="button" id="qe-inv-sim-close" class="text-slate-400 p-1">✕</button>
-      </div>
-      <div class="p-4 rounded-2xl border space-y-2 text-center" style="background:color-mix(in srgb, var(--amber) 8%, var(--glass-flat));border-color:color-mix(in srgb, var(--amber) 35%, transparent)">
-        <div class="text-[11px] font-bold tracking-widest text-slate-400">中華民國 ${Math.max(1, parseInt(dateVal.split("-")[0] || "2026", 10) - 1911)} 年 ${dateVal.slice(5, 7)} 月</div>
-        <div class="text-lg font-extrabold tracking-widest font-mono text-amber-400">${esc(invFormatted)}</div>
-        <div class="text-sm font-bold">${esc(merchVal)}</div>
-        <div class="text-[11px] text-slate-400">${esc(dateVal)} ${esc(timeVal)}</div>
-        <div class="pt-2 border-t flex justify-between text-xs font-extrabold">
-          <span>總計</span>
-          <span class="text-amber-400">${esc(curVal)} $${Math.round(Number(amtVal) || 0).toLocaleString()}</span>
+    <div class="w-full max-w-[330px] flex flex-col items-center gap-3.5 animate-[sheetUp_.2s_ease]">
+      <!-- 白色電子發票證明聯主體 -->
+      <div class="w-full rounded-[24px] px-6 py-6 shadow-2xl space-y-3.5" style="background:#ffffff;color:#1f2937;">
+        <div class="text-center space-y-1">
+          <div class="text-[22px] font-black tracking-wide" style="color:#1f2937;">${esc(periodTitle)}</div>
+          <div class="text-[26px] font-black tracking-wider font-mono leading-tight" style="color:#1f2937;">${esc(invFormatted)}</div>
         </div>
-        ${noteVal ? `<div class="pt-1.5 border-t text-left text-[11px] text-slate-300 whitespace-pre-line">${esc(noteVal)}</div>` : ""}
+
+        <div class="space-y-1 text-[13px] font-bold pt-1" style="color:#374151;">
+          <div class="flex justify-between items-center">
+            <span>${esc(dateSlash)}</span>
+            <span>${esc(timeFull)}</span>
+          </div>
+          <div class="flex justify-between items-center">
+            <span>隨機碼 ****</span>
+            <span>總計 ${Math.round(Number(amtVal) || 0).toLocaleString()} ${esc(unitLabel)}</span>
+          </div>
+          <div class="flex justify-between items-center">
+            <span>${taxIdText ? `統編 ${esc(taxIdText)}` : (rawNo ? "格式 電子發票" : "狀態 模擬憑證")}</span>
+            <span>${rawNo ? "尚未開獎" : "無發票號碼"}</span>
+          </div>
+        </div>
+
+        <div class="py-1">
+          ${barcodeSvg}
+        </div>
+
+        <div class="space-y-1 text-[12.5px] font-semibold leading-relaxed pt-0.5" style="color:#374151;">
+          <div>商家名稱：${esc(merchVal)}</div>
+          ${addrText ? `<div>商家地址：${esc(addrText)}</div>` : ""}
+          <div>發票來源：${esc(sourceLabel)}</div>
+          ${detailLines.length ? `
+            <div class="pt-0.5">商品明細：</div>
+            <div class="space-y-0.5 text-[12px]" style="color:#1f2937;">
+              ${detailLines.map(l => `<div>${esc(l.startsWith("◎") ? l : "◎ " + l)}</div>`).join("")}
+            </div>
+          ` : `
+            <div class="pt-0.5">商品明細：</div>
+            <div class="text-[12px]" style="color:#1f2937;">◎ ${esc(merchVal)} ($${Math.round(Number(amtVal) || 0).toLocaleString()}) × 1 = $${Math.round(Number(amtVal) || 0).toLocaleString()}</div>
+          `}
+        </div>
       </div>
-      <button type="button" id="qe-inv-sim-done" class="w-full py-2.5 rounded-xl btn-primary font-bold">關閉模擬發票</button>
+
+      <!-- 底部懸浮操作按鈕膠囊（對應參考圖下方刪除 / 解除綁定按鈕） -->
+      <div class="flex items-center justify-center gap-5 px-5 py-2.5 rounded-2xl shadow-xl" style="background:#ffffff;color:#1f2937;">
+        ${rawNo ? `
+          <button type="button" id="qe-inv-sim-unlink" title="解除發票綁定" aria-label="解除發票綁定" class="p-2 rounded-xl hover:bg-slate-100 active:scale-95 transition-transform flex items-center justify-center" style="color:#374151;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"/><line x1="8" y1="2" x2="8" y2="5"/><line x1="2" y1="8" x2="5" y2="8"/><line x1="16" y1="19" x2="16" y2="22"/><line x1="19" y1="16" x2="22" y2="16"/></svg>
+          </button>
+        ` : `
+          <button type="button" id="qe-inv-sim-addno" title="填入發票號碼" aria-label="填入發票號碼" class="px-3 py-1.5 rounded-xl text-xs font-extrabold" style="background:#f1f5f9;color:#0f172a;">
+            補填號碼
+          </button>
+        `}
+        <button type="button" id="qe-inv-sim-done" title="關閉發票預覽" aria-label="關閉發票預覽" class="px-4 py-1.5 rounded-xl text-xs font-extrabold" style="background:#1e293b;color:#ffffff;">
+          關閉
+        </button>
+      </div>
     </div>`;
+
   document.body.appendChild(wrap);
   const close = () => wrap.remove();
   wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
-  wrap.querySelector("#qe-inv-sim-close").onclick = close;
   wrap.querySelector("#qe-inv-sim-done").onclick = close;
+
+  wrap.querySelector("#qe-inv-sim-addno")?.addEventListener("click", () => {
+    const typed = prompt("請輸入要綁定的發票號碼（例如 HX65081784）：", "");
+    if (typed && typed.trim()) {
+      pendingInvoiceNo = typed.trim().toUpperCase();
+      manualSimInvoiceOpen = false;
+      renderInvoiceBadge();
+      close();
+      openSimulatedInvoicePopup(pendingInvoiceNo, txObj);
+    }
+  });
+
+  wrap.querySelector("#qe-inv-sim-unlink")?.addEventListener("click", async () => {
+    if (!confirm("確定要解除這筆紀錄的發票綁定嗎？")) return;
+    if (txObj && txObj.id && auth.currentUser?.uid) {
+      try {
+        const st = window.__FINANCE_APP__?.getState?.();
+        const isSh = st?.activeBookId && st.activeBookId !== "personal";
+        const ref = isSh
+          ? doc(db, "sharedBooks", st.activeBookId, "transactions", txObj.id)
+          : doc(db, "users", auth.currentUser.uid, "transactions", txObj.id);
+        await updateDoc(ref, { invoiceNo: "" });
+        txObj.invoiceNo = "";
+        window.__FINANCE_APP__?.refreshView?.();
+        window.showToast("已解除發票綁定");
+      } catch (err) {
+        window.showToast("解除失敗，請稍後再試", true);
+      }
+    } else {
+      pendingInvoiceNo = "";
+      manualSimInvoiceOpen = false;
+      renderInvoiceBadge();
+      window.showToast("已解除發票號碼");
+    }
+    close();
+  });
 }
 
 function renderInvoiceBadge() {
@@ -1319,7 +1466,7 @@ function patchLedgerAndBalances() {
               </div>
               <div class="min-w-0 flex-1">
                 <div class="text-sm font-bold truncate leading-snug">${esc(tx.name || tx.subCat || tx.mainCat || tx.type)}${tx.hasPhoto ? ` <span class="qe-photo-badge" title="照片">📷</span>` : ""}</div>
-                <div class="text-xs text-slate-400 truncate leading-tight mt-0.5">${esc(tx.mainCat || "")}${tx.subCat ? " · " + esc(tx.subCat) : ""} · ${esc(tx.account || "")}${tx.toAccount ? " → " + esc(tx.toAccount) : ""}${tx.project ? " · #" + esc(tx.project) : ""}${tx.invoiceNo ? " · 🧾" + esc(tx.invoiceNo) : ""}${tx.note ? " · " + esc(tx.note) : ""}</div>
+                <div class="text-xs text-slate-400 truncate leading-tight mt-0.5">${esc(tx.mainCat || "")}${tx.subCat ? " · " + esc(tx.subCat) : ""} · ${esc(tx.account || "")}${tx.toAccount ? " → " + esc(tx.toAccount) : ""}${tx.project ? " · #" + esc(tx.project) : ""}${tx.invoiceNo ? ` · <button type="button" class="tx-inv-pill inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-400 font-bold" data-txid="${esc(tx.id)}">🧾${esc(tx.invoiceNo)}</button>` : ""}${tx.note ? " · " + esc(tx.note) : ""}</div>
               </div>
               <div class="text-sm font-extrabold whitespace-nowrap shrink-0 ${colorCls}">${sign}${esc(tx.currency || "TWD")} ${Math.abs(Number(tx.amount || 0)).toLocaleString()}</div>
             </div>`;
@@ -1374,6 +1521,10 @@ function patchLedgerAndBalances() {
             }
             curDx = 0;
             lockedAxis = null;
+          });
+          content.querySelector(".tx-inv-pill")?.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            openSimulatedInvoicePopup(tx.invoiceNo, tx);
           });
           content.addEventListener("click", () => openQuickSheet(tx, null));
           grpWrap.appendChild(wrap);
