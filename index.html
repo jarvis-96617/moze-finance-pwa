@@ -3792,6 +3792,43 @@
       renderAll(); window.showToast("已更新帳戶順序與快照餘額");
     });
 
+    function renderCustomFunds() {
+      const box = document.getElementById("custom-fund-list"); if (!box) return;
+      const mIdx = parseInt(selectMonth.value || "0", 10);
+      const mainPet = findPetFundAccount((globalData?.assets?.accounts || []).filter(a => !hiddenAccounts.includes(a.name)));
+      const mainMort = findMortgageAccount((globalData?.assets?.accounts || []).filter(a => !hiddenAccounts.includes(a.name)));
+      const funds = (globalData?.assets?.accounts || []).filter(a =>
+        a.category === "專戶" &&
+        !hiddenAccounts.includes(a.name) &&
+        a.name !== mainPet?.name &&
+        a.name !== mainMort?.name
+      );
+      box.innerHTML = funds.map(a => `
+        <div class="glass-card p-3 space-y-2">
+          <div class="flex justify-between items-center gap-2">
+            <div class="text-base font-bold truncate">${window.esc(a.name)}</div>
+            <div class="text-xl font-bold text-teal-400 shrink-0">NT$ ${Math.round(Number(a.values?.[mIdx] || 0)).toLocaleString()}</div>
+          </div>
+          <div class="flex items-end gap-2 text-xs pt-2 border-t">
+            <div class="flex-1 min-w-0"><span class="text-slate-400">本月結餘</span><input type="number" inputmode="decimal" step="any" data-fund="${window.esc(a.name)}" value="${Math.round(Number(a.values?.[mIdx] || 0))}" class="fund-inp w-full p-2 mt-1"></div>
+            <button type="button" data-fund-save="${window.esc(a.name)}" class="fund-save px-3 py-2 rounded-xl btn-primary font-semibold shrink-0">套用</button>
+            <button type="button" data-fund-del="${window.esc(a.name)}" class="fund-del px-2.5 py-2 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-400 font-bold shrink-0">刪除</button>
+          </div>
+        </div>`).join("");
+    }
+    document.getElementById("custom-fund-list")?.addEventListener("click", async (e) => {
+      const sv = e.target.closest(".fund-save"), dl = e.target.closest(".fund-del");
+      const mIdx = parseInt(selectMonth.value || "0", 10);
+      if (sv) {
+        const name = sv.dataset.fundSave;
+        const acc = (globalData.assets.accounts || []).find(a => a.name === name);
+        const inp = Array.from(document.querySelectorAll(".fund-inp")).find(i => i.dataset.fund === name);
+        if (acc && inp) { acc.values[mIdx] = parseFloat(inp.value) || 0; await saveOverviewCloud(); renderAll(); window.showToast("已更新專戶結餘"); }
+      } else if (dl) {
+        await deleteAccountByName(dl.dataset.fundDel);
+      }
+    });
+
     document.getElementById("btn-edit-salary").addEventListener("click", openSalaryEditor);
     document.getElementById("btn-apply-salary").addEventListener("click", applySalaryEditor);
 
@@ -4980,8 +5017,8 @@
       }, true);
     })();
   </script>
-  <script type="module" src="./stage3-addons.js?v=29"></script>
-  <script type="module" src="./quick-entry.js?v=29"></script>
+  <script type="module" src="./stage3-addons.js?v=30"></script>
+  <script type="module" src="./quick-entry.js?v=30"></script>
   <script type="module" src="./features.js?v=5"></script>
 </body>
 </html>

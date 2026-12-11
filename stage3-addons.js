@@ -863,9 +863,34 @@ function bindCsvEvents() {
         }
       }
 
-      if (document.getElementById("chk-csv-recalc-bal").checked && state.globalData?.assets?.accounts) {
-        await setCsvProgress(95, "正在更新當月帳戶餘額...");
+      if (document.getElementById("chk-csv-recalc-bal").checked && state.globalData?.assets) {
+        await setCsvProgress(95, "正在建立遺失帳戶並更新當月帳戶餘額...");
+        if (!Array.isArray(state.globalData.assets.accounts)) state.globalData.assets.accounts = [];
+        const monthsLen = (state.globalData.assets.months || []).length || 1;
         const mIdx = parseInt(document.getElementById("select-month").value || "0", 10);
+        const curByAcc = {};
+        parsedCsvRecords.forEach(r => { if (r.account && r.currency) curByAcc[r.account] = r.currency; });
+
+        Object.keys(accBalances).forEach(accName => {
+          if (!accName || ["股票代號", "股票名", "現值"].includes(accName)) return;
+          const exists = state.globalData.assets.accounts.some(a => a.name === accName);
+          if (!exists) {
+            const cat = /悠遊卡|一卡通|icash|愛金卡/i.test(accName) ? "電子票證"
+              : (/卡$|Unicard|CUBE|DaWAY|GOGO|賴點|秀泰|MY購/i.test(accName) ? "信用卡"
+              : (/LINE\s?PAY|街口|全支付|台灣Pay|支付/i.test(accName) ? "電子支付"
+              : (/證券|交割|Firstrade|複委託/i.test(accName) ? "證券"
+              : (/房貸|基金|專戶/i.test(accName) ? "專戶"
+              : (/現金/.test(accName) ? "現金" : "銀行")))));
+            const cur = curByAcc[accName] || (/日幣|日圓|JPY/i.test(accName) ? "JPY" : (/韓幣|韓元|KRW/i.test(accName) ? "KRW" : (/美金|美元|USD/i.test(accName) ? "USD" : "TWD")));
+            state.globalData.assets.accounts.push({
+              category: cat,
+              name: accName,
+              currency: cur,
+              values: Array(monthsLen).fill(0)
+            });
+          }
+        });
+
         state.globalData.assets.accounts.forEach(acc => {
           if (accBalances[acc.name] !== undefined) acc.values[mIdx] = Math.round(accBalances[acc.name]);
         });
