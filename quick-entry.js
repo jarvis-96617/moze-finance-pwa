@@ -1014,17 +1014,23 @@ function accountKind(acc) {
     isSpecial: (acc.category === "專戶" || acc.name === "國泰嚕哪基金" || acc.name === "彰化銀行(房貸)" || acc.name.includes("專用基金") || acc.name.includes("房貸專戶"))
   };
 }
+function isAccExcludedFromTotal(acc) {
+  if (!acc) return false;
+  if (acc.excludeFromTotal !== undefined) return !!acc.excludeFromTotal;
+  return acc.category === "專戶";
+}
 function computeNetWorthForMonth(state, mIdx, monthStr) {
   const liveMap = computeLiveAccountBalances(state, mIdx, monthStr);
   const fxRates = state.forexRates;
   let nonSec = 0, secMkt = 0;
   (state.globalData?.assets?.accounts || []).forEach(acc => {
-    if (isSkippedAccount(state, acc)) return;
+    if (isSkippedAccount(state, acc) || acc.archived) return;
+    if (isAccExcludedFromTotal(acc)) return;
     const val = liveMap[acc.name] !== undefined ? liveMap[acc.name] : Number(acc.values?.[mIdx] || 0);
     const twd = val * getFxInfo(acc, fxRates).rate;
-    const { isSec, isSpecial } = accountKind(acc);
+    const { isSec } = accountKind(acc);
     if (isSec) secMkt += twd;
-    else if (!isSpecial) nonSec += twd;
+    else nonSec += twd;
   });
   return { nonSec, secMkt, total: nonSec + secMkt };
 }
@@ -1253,6 +1259,17 @@ function openAccountLedgerSheet(accItem, mIdx, monthStr) {
         </div>
 
         <div class="modal-scroll-body space-y-2.5">
+          <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-800/40 border text-[11px]">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer font-bold">
+              <input type="checkbox" id="acctx-excl-chk" ${isAccExcludedFromTotal(accItem) ? "checked" : ""}>
+              <span>不計入總額</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer font-bold">
+              <input type="checkbox" id="acctx-arch-chk" ${accItem.archived ? "checked" : ""}>
+              <span>封存並折疊</span>
+            </label>
+          </div>
+
           <div class="grid grid-cols-3 gap-1.5 text-center">
             <div class="p-2 rounded-xl bg-slate-800/40 border">
               <div class="text-[10px] text-slate-400">${scope === "month" ? "當月期初快照" : "當月期初快照"}</div>
@@ -1307,6 +1324,18 @@ function openAccountLedgerSheet(accItem, mIdx, monthStr) {
     `;
 
     sheet.querySelector("#acctx-close-btn").onclick = () => sheet.remove();
+    sheet.querySelector("#acctx-excl-chk")?.addEventListener("change", async (ev) => {
+      const checked = !!ev.target.checked;
+      accItem.excludeFromTotal = checked;
+      await window.__FINANCE_APP__?.setAccountFlags?.(accItem.name, { excludeFromTotal: checked });
+      window.showToast(checked ? `「${accItem.name}」已設為不計入總額（反灰顯示）` : `「${accItem.name}」已恢復計入總額`);
+    });
+    sheet.querySelector("#acctx-arch-chk")?.addEventListener("change", async (ev) => {
+      const checked = !!ev.target.checked;
+      accItem.archived = checked;
+      await window.__FINANCE_APP__?.setAccountFlags?.(accItem.name, { archived: checked });
+      window.showToast(checked ? `「${accItem.name}」已封存並折疊` : `「${accItem.name}」已解除封存`);
+    });
     sheet.querySelector("#acctx-ren-btn").onclick = async () => {
       const oldN = accItem.name;
       const nextN = prompt(`輸入「${oldN}」的新名稱（所有歷史記帳明細與連結也會一併改名）：`, oldN);
@@ -1894,6 +1923,7 @@ function patchLedgerAndBalances() {
 
   let nonSec = 0, secMkt = 0;
   const cats = {};
+  const archivedItems = [];
   const assetsEl = document.getElementById("assets-list");
   if (assetsEl) {
     assetsEl.innerHTML = "";
@@ -1906,11 +1936,19 @@ function patchLedgerAndBalances() {
         const val = liveMap[acc.name] !== undefined ? liveMap[acc.name] : Number(acc.values?.[mIdx] || 0);
         const fx = getFx(acc);
         const twdVal = val * fx.rate;
-        const { isSec, isSpecial } = accountKind(acc);
-        if (isSec) secMkt += twdVal;
-        else if (!isSpecial) nonSec += twdVal;
+        const exclTotal = isAccExcludedFromTotal(acc);
+        const itemObj = { ...acc, val, fx, twdVal, exclTotal };
+        if (acc.archived) {
+          archivedItems.push(itemObj);
+          return;
+        }
+        const { isSec } = accountKind(acc);
+        if (!exclTotal) {
+          if (isSec) secMkt += twdVal;
+          else nonSec += twdVal;
+        }
         if (!cats[acc.category]) cats[acc.category] = [];
-        cats[acc.category].push({ ...acc, val, fx, twdVal });
+        cats[acc.category].push(itemObj);
       });
     }
 
@@ -1957,11 +1995,12 @@ function patchLedgerAndBalances() {
             <button type="button" class="btn-adj-acc px-2.5 py-1 rounded-lg btn-primary text-[11px]">調整餘額</button>
             <button type="button" class="btn-adj-acc px-2.5 py-1 rounded-lg btn-primary text-[11px]">調整餘額</button>
           </div>
-          <div class="asset-swipe-fg flex justify-between items-center py-1.5 px-1 border-b last:border-0 cursor-pointer">
+          <div class="asset-swipe-fg flex justify-between items-center py-1.5 px-1 border-b last:border-0 cursor-pointer ${it.exclTotal ? "opacity-55 grayscale" : ""}">
             <div class="min-w-0 flex-1 pr-2">
               <div class="flex items-center gap-1.5 min-w-0">
-                <span class="text-sm font-medium truncate">${esc(it.name)}</span>
+                <span class="text-sm font-medium truncate ${it.exclTotal ? "text-slate-400" : ""}">${esc(it.name)}</span>
                 <span class="cur-chip cur-${it.fx.cur} shrink-0">${it.fx.cur}</span>
+                ${it.exclTotal ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/20 text-slate-400 font-bold shrink-0">不計入總額</span>` : ""}
               </div>
               ${(() => {
                 const { isSec } = accountKind(it);
@@ -2030,6 +2069,39 @@ function patchLedgerAndBalances() {
         card.appendChild(rowWrap);
       });
       assetsEl.appendChild(card);
+    }
+
+    if (archivedItems.length > 0) {
+      const archCard = document.createElement("div");
+      archCard.className = "glass-card p-3 space-y-2 text-sm";
+      const isOpen = !!window.__archivedCardExpanded;
+      archCard.innerHTML = `
+        <button type="button" id="btn-toggle-archived-acc" class="w-full flex justify-between items-center text-xs text-slate-400 font-extrabold py-0.5">
+          <span>${isOpen ? "−" : "+"} 封存 (${archivedItems.length})</span>
+          <span>不計入總額</span>
+        </button>
+        <div id="archived-acc-list" class="${isOpen ? "space-y-1 pt-1 border-t" : "hidden"}"></div>`;
+      const archListEl = archCard.querySelector("#archived-acc-list");
+      archivedItems.forEach(it => {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "w-full flex justify-between items-center py-1.5 px-1.5 rounded-xl bg-slate-800/30 border-b last:border-0 text-left opacity-65 grayscale";
+        row.innerHTML = `
+          <div class="min-w-0 flex-1 pr-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-sm font-medium truncate text-slate-300">${esc(it.name)}</span>
+              <span class="cur-chip cur-${it.fx.cur} shrink-0">${it.fx.cur}</span>
+            </div>
+          </div>
+          <span class="font-bold whitespace-nowrap text-slate-400 shrink-0">${it.fx.sym} ${Math.round(it.val).toLocaleString()} ›</span>`;
+        row.addEventListener("click", () => openAccountLedgerSheet(it, mIdx, monthStr));
+        archListEl.appendChild(row);
+      });
+      archCard.querySelector("#btn-toggle-archived-acc")?.addEventListener("click", () => {
+        window.__archivedCardExpanded = !window.__archivedCardExpanded;
+        patchLedgerAndBalances();
+      });
+      assetsEl.appendChild(archCard);
     }
   }
 

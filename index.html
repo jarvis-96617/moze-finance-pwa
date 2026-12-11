@@ -1460,6 +1460,34 @@
       try { return localStorage.getItem(PROJ_COLLAPSED_KEY) !== "0"; } catch (e) { return true; }
     })();
 
+
+    function isAccountArchived(acc) {
+      return !!(acc && acc.archived);
+    }
+    function isAccountExcludedFromTotal(acc) {
+      if (!acc) return false;
+      if (acc.excludeFromTotal !== undefined) return !!acc.excludeFromTotal;
+      return acc.category === "專戶";
+    }
+    async function setAccountFlags(accName, patch = {}) {
+      if (!accName || !currentUser) {
+        window.showToast("請先連網登入後再修改帳戶設定", true);
+        return false;
+      }
+      const acc = (globalData?.assets?.accounts || []).find(a => a.name === accName);
+      if (!acc) return false;
+      if (patch.excludeFromTotal !== undefined) acc.excludeFromTotal = !!patch.excludeFromTotal;
+      if (patch.archived !== undefined) acc.archived = !!patch.archived;
+      try {
+        await saveOverviewCloud();
+        renderAll();
+        return true;
+      } catch (e) {
+        window.showToast("儲存帳戶設定失敗", true);
+        return false;
+      }
+    }
+
     function detectAccountCurrency(acc) {
       if (!acc) return "TWD";
       if (typeof acc === "object" && acc.currency && ["TWD", "JPY", "KRW", "USD"].includes(acc.currency)) {
@@ -1686,6 +1714,7 @@
       syncMonthsWithTransactions: () => syncMonthsWithTransactions(),
       deleteAccount: (name) => deleteAccountByName(name),
       renameAccount: (oldName, newName) => renameAccountAndCascade(oldName, newName),
+      setAccountFlags: (accName, patch) => setAccountFlags(accName, patch),
       savePresetsCloud: async (newList) => {
         presetCombos = newList;
         await savePreferences();
@@ -3638,6 +3667,14 @@
         const acc = (globalData.assets.accounts || []).find(a => a.name === sel.dataset.acccur);
         if (acc) acc.currency = sel.value;
       });
+      document.querySelectorAll("#modal-accounts-inputs .acc-excl-chk").forEach(chk => {
+        const acc = (globalData.assets.accounts || []).find(a => a.name === chk.dataset.accexcl);
+        if (acc) acc.excludeFromTotal = !!chk.checked;
+      });
+      document.querySelectorAll("#modal-accounts-inputs .acc-arch-chk").forEach(chk => {
+        const acc = (globalData.assets.accounts || []).find(a => a.name === chk.dataset.accarch);
+        if (acc) acc.archived = !!chk.checked;
+      });
     }
 
     function applyDomOrderToAccounts() {
@@ -3670,18 +3707,24 @@
             ? `<div class="text-[10px] text-cyan-400 mt-0.5">已連動持股（${accHoldings.length} 檔）：現值 $${Math.round(hMkt).toLocaleString()} · 成本 $${Math.round(hCost).toLocaleString()}</div>`
             : `<div class="text-[10px] text-amber-400 mt-0.5">建議由「持股管理」維護以自動連動現值與成本</div>`)
           : "";
+        const exclChecked = isAccountExcludedFromTotal(acc);
+        const archChecked = isAccountArchived(acc);
         box.innerHTML += `
-          <div data-accname="${window.esc(acc.name)}" class="acc-sort-row py-1.5 px-1.5 rounded-xl transition-transform ${isSec ? "border border-amber-500/30 bg-amber-500/5" : "bg-slate-800/30"}">
+          <div data-accname="${window.esc(acc.name)}" class="acc-sort-row py-1.5 px-1.5 rounded-xl transition-transform ${archChecked ? "opacity-60 border border-slate-500/30 bg-slate-800/20" : (isSec ? "border border-amber-500/30 bg-amber-500/5" : "bg-slate-800/30")}">
             <div class="flex justify-between items-center gap-1.5">
               <button type="button" aria-label="上下拖曳排序" class="acc-drag-handle shrink-0 px-1.5 py-2 text-slate-400 cursor-grab active:cursor-grabbing select-none font-extrabold text-sm" style="touch-action:none">≡</button>
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5 min-w-0">
-                  <label class="truncate font-medium ${isSec ? "text-amber-400 font-bold" : ""}">${window.esc(acc.name)}</label>
+                  <label class="truncate font-medium ${exclChecked ? "text-slate-400" : (isSec ? "text-amber-400 font-bold" : "")}">${window.esc(acc.name)}</label>
                   <select data-acccur="${window.esc(acc.name)}" aria-label="${window.esc(acc.name)} 幣別" class="acc-cur-sel cur-chip cur-${cur} px-1.5 py-0.5 text-[11px] font-bold shrink-0" style="background:var(--btn-sec-bg)">
                     ${["TWD", "JPY", "KRW", "USD"].map(c => `<option value="${c}" ${c === cur ? "selected" : ""}>${c}</option>`).join("")}
                   </select>
                 </div>
                 ${secHintHtml}
+                <div class="flex items-center gap-3 mt-1 text-[10.5px] text-slate-400">
+                  <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" data-accexcl="${window.esc(acc.name)}" class="acc-excl-chk" ${exclChecked ? "checked" : ""}><span>不計入總額</span></label>
+                  <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" data-accarch="${window.esc(acc.name)}" class="acc-arch-chk" ${archChecked ? "checked" : ""}><span>封存折疊</span></label>
+                </div>
               </div>
               <input type="number" inputmode="decimal" step="any" data-acc="${window.esc(acc.name)}" value="${acc.values?.[mIdx] ?? 0}" class="acc-edit-inp w-20 p-1.5 text-right shrink-0">
               <button type="button" data-renacc="${window.esc(acc.name)}" class="ren-acc shrink-0 px-2 py-1 rounded-lg btn-secondary text-cyan-400 font-bold">改名</button>
@@ -5159,8 +5202,8 @@
       }, true);
     })();
   </script>
-  <script type="module" src="./stage3-addons.js?v=40"></script>
-  <script type="module" src="./quick-entry.js?v=40"></script>
+  <script type="module" src="./stage3-addons.js?v=41"></script>
+  <script type="module" src="./quick-entry.js?v=41"></script>
   <script type="module" src="./features.js?v=5"></script>
 </body>
 </html>
